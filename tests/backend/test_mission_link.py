@@ -98,3 +98,80 @@ def test_websocket_requires_pairing_when_enabled():
             lk.required = False
             lk.devices.clear(); lk.holder.clear()
         time.sleep(0)
+
+
+def test_pairing_code_uses_hashed_verifier_and_5min_ttl():
+    lk = link_unit()
+    gs = lk.claim_ground_station(TOKEN)
+    issued = lk.new_code(gs.token)
+    assert issued["expires_in_s"] == 300.0
+    assert lk._code_rec is not None
+    assert issued["code"] not in lk._code_rec.verifier  # SHA-256 salted verifier, never plaintext
+    assert any(e["event_type"] == "CODE_ISSUED" for e in lk.history())
+
+
+def test_degraded_heartbeat_network_quality_and_metrics():
+    lk = link_unit()
+    gs = lk.claim_ground_station(TOKEN)
+    sim = lk.redeem(lk.new_code(gs.token)["code"])
+    lk.admit("g1", "ground_station", gs.token)
+    lk.admit("s1", "simulator", sim.token)
+    lk.ack("g1", 5, generation=1)
+    lk.ack("s1", 5, generation=1)
+    lk.heartbeat("g1", rtt_ms=12.4, clock_offset_ms=1.5, applied_revision=5, generation=1)
+    lk.heartbeat("s1", rtt_ms=180.0, clock_offset_ms=-3.2, applied_revision=5, generation=1)
+    st = lk.status(5, generation=1)
+    assert st["all_systems_go"] is True
+    assert st["mission_state"] == "FULLY SYNCHRONIZED"
+    assert st["roles"]["ground_station"]["network_quality"] == "EXCELLENT"
+    assert st["roles"]["simulator"]["network_quality"] == "DEGRADED"
+    assert st["roles"]["ground_station"]["rtt_p50_ms"] == 12.4
+    assert st["roles"]["ground_station"]["clock_offset_ms"] == 1.5
+    # simulate delayed heartbeat (>= 4 s, <= 6 s)
+    lk.peers["s1"].last_seen -= 4.5
+    assert "s1" in lk.degraded()
+    st_deg = lk.status(5, generation=1)
+    assert st_deg["roles"]["simulator"]["connection_state"] == "DEGRADED"
+    assert st_deg["mission_state"] == "DEGRADED CONNECTION"
+    assert st_deg["all_systems_go"] is False
+    assert any(e["event_type"] == "HEARTBEAT_DEGRADED" for e in lk.history())
+    # simulate timeout (> 6 s)
+    lk.peers["s1"].last_seen -= 2.5
+    assert "s1" in lk.timed_out()
+    lk.leave("s1", reason="timeout")
+    assert any(e["event_type"] == "DEVICE_TIMEOUT" for e in lk.history())
+
+
+def test_mission_scoped_endpoints_and_lluvia_link_tools():
+    from app.agent.tools import run_tool
+    with TestClient(app) as c:
+        lk = app.state.link
+        lk.required, lk._operator_token = True, TOKEN
+        try:
+            gs = c.post("/api/link/claim", json={"operator_token": TOKEN}).json()["device_token"]
+            code_res = c.post("/api/missions/orbis-default/pairing-code", json={"device_token": gs})
+            assert code_res.status_code == 200 and len(code_res.json()["code"]) == 6
+            assert c.get("/api/missions/orbis-default/presence").status_code == 200
+            assert c.get("/api/missions/orbis-default/network").status_code == 200
+            assert c.get("/api/missions/orbis-default/readiness").status_code == 200
+            snap = c.get("/api/missions/orbis-default/snapshot")
+            assert snap.status_code == 200 and "link" in snap.json()
+            assert c.get("/api/missions/unknown-id/presence").status_code == 404
+            assert c.get("/api/link/history").status_code == 200
+            # LLUVIA read-only Mission Link tools
+            s = app.state.sessions.default
+            for tool, args in [
+                ("get_device_connection_status", {}),
+                ("get_mission_network_status", {}),
+                ("get_synchronization_status", {}),
+                ("get_device_latency", {}),
+                ("get_current_state_revision", {}),
+                ("get_presentation_readiness", {}),
+                ("get_connection_history", {"limit": 5}),
+                ("get_server_health", {}),
+            ]:
+                out, ev = run_tool(tool, args, s, app.state.live, link=lk)
+                assert out["kind"] == "read" and ev == []
+        finally:
+            lk.required = False
+            lk.devices.clear(); lk.holder.clear()

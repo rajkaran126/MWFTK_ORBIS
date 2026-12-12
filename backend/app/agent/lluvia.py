@@ -119,10 +119,11 @@ class Lluvia:
             raise LluviaUnavailable(f"Gemini API error {r.status_code}: {msg[:200]}")
         return r.json()
 
-    async def chat(self, messages: list[dict], session, monitor) -> dict:
+    async def chat(self, messages: list[dict], session, monitor, link=None) -> dict:
         """messages: [{"role": "user"|"model", "text": str}, ...] (last one from the user).
         Returns {"reply", "trace", "events", "model", "provider"}; events are broadcast by the caller.
         Gemini first, then Groq, then OpenRouter: each one is tried when the previous is not configured or fails."""
+        self._link = link  # the app's single Mission Link, read by the link tools
         if not self.available:
             raise LluviaUnavailable(self.status()["reason"])
         if not self._rate_ok():
@@ -153,7 +154,7 @@ class Lluvia:
         outs = []
         for name, args in calls:
             try:
-                result, ev = run_tool(name, args, session, monitor)
+                result, ev = run_tool(name, args, session, monitor, link=getattr(self, "_link", None))
                 events += ev
                 ok, out = True, result
                 if result.get("kind") == "action":

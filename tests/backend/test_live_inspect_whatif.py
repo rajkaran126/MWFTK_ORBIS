@@ -27,6 +27,7 @@ def _sat(norad, incl_deg, dm_rad=0.0):
 def _monitor(miss_km=3.0):
     sats = [_sat(90001, 51.0), _sat(90002, 63.0, miss_km / A)]
     return SimpleNamespace(
+        track=lambda n, epoch: [[n, 0, 0]],
         index={90001: 0, 90002: 1, 90003: 2},
         sets=[SimpleNamespace(satrec=s) for s in sats + [_sat(90003, 97.0, 1.0)]],
         entries=[{"name": "SYNTH-A"}, {"name": "SYNTH-B"}, {"name": "SYNTH-C"}],
@@ -42,6 +43,10 @@ def test_pair_tca_finds_the_planted_approach_and_inspect_covers_all_pairs():
     assert min(abs(p["tca_offset_s"] - (T_MEET - k * half)) for k in (0, 1)) < 120.0
     assert p["rel_speed_km_s"] > 1.0  # 12 degree crossing at ~7.6 km/s
     r = P.inspect(m, [90001, 90002, 90003, 90001])  # duplicate ignored
+    assert set(r["tracks"]) == {"90001", "90002", "90003"}
+    for pair in r["pairs"]:
+        assert pair["arc_a"][16] == pair["r_a_tca_km"]
+        assert pair["arc_b"][16] == pair["r_b_tca_km"]
     assert r["norad_ids"] == [90001, 90002, 90003] and len(r["pairs"]) == 3
     assert r["pairs"] == sorted(r["pairs"], key=lambda q: q["miss_km"])
     assert "No covariance" in r["disclaimer"]

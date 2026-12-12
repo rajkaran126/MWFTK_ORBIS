@@ -6,12 +6,13 @@ import { memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Environment, Lightformer, Line, OrbitControls, useGLTF } from "@react-three/drei";
 import * as THREE from "three";
-import { Earth, R_E, Stars, Sun } from "./Earth";
-import { Moon, StarMapBackground } from "./Sky";
+import { Earth, R_E, Stars } from "./Earth";
+import { StarMapBackground } from "./Sky";
 import { eciDirToScene, eciToScene, M_PER_UNIT, propagate } from "../simulation/orbit";
 import type { MissionState, Vec3 } from "../types/mission";
 import "./scene.css";
-import { LIVE_KEY, LiveLayer, liveObjectState } from "./LiveLayer";
+import { displayDelta } from "../simulation/display";
+import { frameNow, LIVE_KEY, LiveLayer, liveObjectState } from "./LiveLayer";
 import { tracking } from "./tracking";
 export { setTracking, tracking } from "./tracking";
 import { MODEL_VISIBLE_KM, markerMaterial } from "./markers";
@@ -49,7 +50,7 @@ Object.values(MODEL_URL).forEach((u) => useGLTF.preload(u));
 interface Live { r: Vec3; v: Vec3 } // ECI km, km/s
 type LiveMap = Record<string, Live>;
 
-function liveStates(m: MissionState): LiveMap {
+function liveStates(m: MissionState, dt: number): LiveMap {
   const out: LiveMap = {};
   if (m.session?.operating_mode === "live_monitoring") {
     const entries = m.session.live?.entries ?? [];
@@ -59,7 +60,6 @@ function liveStates(m: MissionState): LiveMap {
     return out; // the synthetic objects are not part of live monitoring
   }
   if (!m.clock || m.stateReceivedAt == null) return out;
-  const dt = m.clock.running && !m.stale ? Math.min(3, (performance.now() - m.stateReceivedAt) / 1000) * m.clock.time_scale : 0;
   for (const o of m.objects) {
     const [r, v] = propagate(o.r_km, o.v_km_s, dt);
     out[o.object_id] = { r, v };
@@ -226,7 +226,28 @@ function CameraRig({ mode, live, mission, focusRef, scaleRef, root }: {
 }) {
   const { camera, gl } = useThree();
   const placed = useRef("");
+  const introduced = useRef(false);
+  const fit = useRef(false);
+  const closeUp = useRef(false);
+  useEffect(()=>{
+    const request = ()=>{closeUp.current=true; fit.current=false;};
+    window.addEventListener("orbis:model",request);
+    return ()=>window.removeEventListener("orbis:model",request);
+  },[]);
+  const previousSet = useRef("");
+  const groundTarget = useRef<[number,number] | null>(null);
+  useEffect(()=>{
+    const aim = (event:Event)=>{groundTarget.current=(event as CustomEvent).detail;};
+    window.addEventListener("orbis:ground",aim);
+    return ()=>window.removeEventListener("orbis:ground",aim);
+  },[]);
+  useEffect(()=>{
+    const request = ()=>{fit.current=true;};
+    window.addEventListener("orbis:fit",request);
+    return ()=>window.removeEventListener("orbis:fit",request);
+  },[]);
   const trackedSel = useRef<number | null>(null);
+  const transition=useRef<THREE.Vector3 | null>(null);
   // eased flight between two camera offsets (relative to the current focus): direction slerped, distance lerped in log space
   const flight = useRef<{ t0: number; dur: number; from: THREE.Vector3; to: THREE.Vector3 } | null>(null);
   useEffect(() => { placed.current = ""; }, [mode]);
@@ -237,26 +258,78 @@ function CameraRig({ mode, live, mission, focusRef, scaleRef, root }: {
   }, [gl]);
   const fly = (to: THREE.Vector3, dur = 1.6) => { flight.current = { t0: performance.now(), dur: dur * 1000, from: camera.position.clone(), to }; };
   useFrame(() => {
-    // states computed in THIS frame (the shared map may still hold the previous frame: 120 m behind at 7.6 km/s)
     const m = mission.current;
-    const f = rigFrame(m, m.session?.operating_mode === "live_monitoring" ? liveStates(m) : live.current);
+    const f = rigFrame(m, live.current);
     scaleRef.current = 1;
     const km = 1 / 1000;
-    const sel = m.session?.live?.selected ?? null;
+    const sel = m.session?.operating_mode === "live_monitoring" ? m.session.live?.selected ?? null : null;
     let focus = new THREE.Vector3();
     if (mode === "global") {
-      const want = tracking.on && f.hasPrim;
+      const want = tracking.on && f.hasPrim && (m.session?.operating_mode !== "live_monitoring" || sel != null);
       focus = want ? f.pr : new THREE.Vector3();
       if (want !== tracking.applied || (want && sel !== trackedSel.current)) {
         // re-base the camera on the new focus so nothing jumps, then fly
-        camera.position.add(focusRef.current).sub(focus);
+        transition.current=want && tracking.applied ? focusRef.current.clone() : null;
+        if (!transition.current) camera.position.add(focusRef.current).sub(focus);
         if (want) {
-          const big = sel === 25544 ? 6 : 1; // ISS ~110 m; catalogue models ~10 m
-          fly(f.pv.clone().multiplyScalar(-0.035 * big * km).add(f.up.clone().multiplyScalar(0.012 * big * km)).add(f.side.clone().multiplyScalar(0.014 * big * km)), 2.2);
-        } else fly(camera.position.clone().setLength(Math.max(camera.position.length(), 3 * R_E)), 1.4); // back out to the whole globe
+          // Approach from above the orbital plane. Keep Earth's limb in view.
+          const high = f.pr.length() > 16;
+          const range = high ? f.pr.length() * 1.12 : f.pr.length() * 0.38;
+          const offset = f.up.clone().multiplyScalar(high ? 0.76 : 0.52)
+            .addScaledVector(f.pv, high ? -0.64 : -0.82).addScaledVector(f.side, high ? -0.34 : 0.23);
+          fly(offset.normalize().multiplyScalar(range), 2.6);
+        } else fly(camera.position.clone().setLength(23), 1.4); // back out to the whole globe
         tracking.applied = want; trackedSel.current = sel;
       }
-      if (placed.current !== "global") { placed.current = "global"; if (!tracking.applied) { camera.position.set(0, 7, 24); camera.up.set(0, 1, 0); } }
+      if (placed.current !== "global") {
+        placed.current = "global";
+        if (!tracking.applied) {
+          camera.position.set(0, 7, 24);
+          camera.up.set(0, 1, 0);
+        }
+      }
+      if (closeUp.current && want) {
+        closeUp.current = false;
+        const distance = sel === 25544 ? 0.00034 : 0.000034;
+        fly(f.up.clone().multiplyScalar(0.86).addScaledVector(f.pv,0.46)
+          .addScaledVector(f.side,0.24).normalize().multiplyScalar(distance),2.15);
+      }
+      const liveMeta = m.session?.operating_mode === "live_monitoring" ? m.session.live : undefined;
+      const group = liveMeta?.inspect?.norad_ids.join(",") ?? (liveMeta?.selected != null ? String(liveMeta.selected) : "");
+      if (fit.current || (group && group !== previousSet.current && !want)) {
+        fit.current = false;
+        const tracks = !liveMeta ? Object.values(m.session?.trajectories ?? {}) : liveMeta.inspect?.norad_ids.length ? Object.values(liveMeta.inspect.tracks ?? {}) : [liveMeta.track ?? []];
+        let radius = R_E * 1.12;
+        for (const track of tracks) for (const r of track) radius = Math.max(radius,Math.hypot(...r)/1000);
+        const lens = camera as THREE.PerspectiveCamera;
+        const angle = Math.atan(Math.tan(lens.fov*Math.PI/360)*Math.min(1,lens.aspect*0.52));
+        const direction = camera.position.clone().normalize();
+        if (tracks[0]?.length > 4) {
+          const normal = v3(eciToScene(tracks[0][0])).cross(v3(eciToScene(tracks[0][Math.floor(tracks[0].length/4)]))).normalize();
+          if (direction.dot(normal)<0) normal.negate();
+          direction.lerp(normal,0.65).normalize();
+        }
+        fly(direction.multiplyScalar(Math.min(395,radius*1.23/Math.sin(angle))),1.35);
+      }
+      previousSet.current = group;
+      if (groundTarget.current) {
+        const [x,y]=groundTarget.current;
+        groundTarget.current=null;
+        const lon=(x-.5)*2*Math.PI+((liveMeta ? m.live?.payload.gmst_rad : m.orientation?.gmst_rad) ?? 0);
+        const lat=(.5-y)*Math.PI;
+        fly(new THREE.Vector3(Math.cos(lat)*Math.cos(lon), Math.sin(lat), -Math.cos(lat)*Math.sin(lon)).setLength(18),1.2);
+      }
+      if (!introduced.current && m.session?.operating_mode === "live_monitoring" && m.live) {
+        introduced.current = true;
+        if (!want && !m.session.live?.inspect && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+          // Vary the opening longitude on the illuminated hemisphere only.
+          const sun = v3(eciDirToScene(m.live.payload.sun_eci));
+          const az = Math.atan2(sun.x, sun.z) + (Math.random() - 0.5) * 1.5;
+          const end = new THREE.Vector3(Math.sin(az), 0.36, Math.cos(az)).setLength(23);
+          camera.position.copy(end).applyAxisAngle(new THREE.Vector3(0, 1, 0), -0.32).setLength(32);
+          fly(end, 3.2);
+        }
+      }
     } else {
       tracking.applied = false; trackedSel.current = null; flight.current = null;
       focus = mode === "conjunction" && f.hasPair ? f.mid : mode === "comparison" && (f.hasWhatif || f.hasPair) ? f.cmp : new THREE.Vector3();
@@ -265,7 +338,7 @@ function CameraRig({ mode, live, mission, focusRef, scaleRef, root }: {
         placed.current = key;
         camera.up.set(0, 1, 0);
         if (f.hasPair || f.hasWhatif) {
-          const d = THREE.MathUtils.clamp((mode === "comparison" ? f.cmpSep : f.sepKm) * 6 * km, 0.02, 3);
+          const d = THREE.MathUtils.clamp((mode === "comparison" ? f.cmpSep : f.sepKm) * 2.6 * km, 0.02, 260);
           camera.position.copy(f.midFrame.up.clone().multiplyScalar(d * 0.8).add(f.midFrame.side.clone().multiplyScalar(d)));
         } else camera.position.set(0, 7, 24);
         camera.lookAt(0, 0, 0);
@@ -273,8 +346,13 @@ function CameraRig({ mode, live, mission, focusRef, scaleRef, root }: {
     }
     focusRef.current.copy(focus); // exact, every frame (no lerp, no lag)
     const fl = flight.current;
+    if (!fl) transition.current=null;
     if (fl) {
       const u = Math.min(1, (performance.now() - fl.t0) / fl.dur), e = ease(u);
+      if(transition.current && tracking.applied) {
+        focusRef.current.lerpVectors(transition.current,focus,e);
+        if(u>=1) transition.current=null;
+      }
       const d0 = Math.max(fl.from.length(), 1e-9), d1 = Math.max(fl.to.length(), 1e-9);
       const q = new THREE.Quaternion().setFromUnitVectors(fl.from.clone().divideScalar(d0), fl.to.clone().divideScalar(d1));
       const dir = fl.from.clone().divideScalar(d0).applyQuaternion(new THREE.Quaternion().slerp(q, e));
@@ -289,7 +367,7 @@ function CameraRig({ mode, live, mission, focusRef, scaleRef, root }: {
   return <RigControls mode={mode} flying={flight} focusRef={focusRef} />;
 }
 
-/** Direct, damping-free orbit controls (instant response). Globe (not tracking): Earth-centred, zoom toward the cursor,
+/** Direct, damping-free orbit controls (instant response). Globe (not tracking): Earth-centred, zoom toward the origin,
  *  altitude-scaled speed, slow auto-rotation when idle. Tracking / inspection: orbit the target, zoom from metres to
  *  the whole Earth. A 30 km ground guard applies everywhere. Trackpad swipe rotates; pinch / mouse wheel zooms. */
 function RigControls({ mode, flying, focusRef }: { mode: CameraMode; flying: MutableRefObject<unknown>; focusRef: MutableRefObject<THREE.Vector3> }) {
@@ -303,7 +381,8 @@ function RigControls({ mode, flying, focusRef }: { mode: CameraMode; flying: Mut
     if (!c) return;
     c.enabled = !flying.current;
     const ec = earthCentred();
-    c.zoomToCursor = ec;
+    c.zoomToCursor = false;
+    c.target.set(0,0,0);
     c.screenSpacePanning = !ec;
     c.minDistance = ec ? R_E * 1.005 : 0.000004; // 4 m from the tracked object
     if (ec) {
@@ -316,7 +395,7 @@ function RigControls({ mode, flying, focusRef }: { mode: CameraMode; flying: Mut
       const w = camera.position.clone().add(focusRef.current); // camera in Earth-centred coordinates
       if (w.length() < R_E + 0.03) camera.position.copy(w.setLength(R_E + 0.03).sub(focusRef.current));
     }
-    c.autoRotate = ec && !busy.current && !flying.current && performance.now() - idleSince.current > 4000;
+    c.autoRotate = ec && !busy.current && !flying.current && performance.now() - idleSince.current > 12000;
   });
   useEffect(() => {
     const el = gl.domElement;
@@ -338,10 +417,15 @@ function RigControls({ mode, flying, focusRef }: { mode: CameraMode; flying: Mut
       busy.current = false; idleSince.current = performance.now();
       c.update();
     };
+    const markActive = () => { idleSince.current = performance.now(); };
+    el.addEventListener("pointermove", markActive);
     el.addEventListener("wheel", onWheel, { passive: false, capture: true });
-    return () => el.removeEventListener("wheel", onWheel, { capture: true } as EventListenerOptions);
+    return () => {
+      el.removeEventListener("pointermove", markActive);
+      el.removeEventListener("wheel", onWheel, true);
+    };
   }, [gl, camera, mode]); // eslint-disable-line react-hooks/exhaustive-deps
-  return <OrbitControls ref={ctl} key={mode} makeDefault target={[0, 0, 0]} enableDamping={false} autoRotateSpeed={0.7}
+  return <OrbitControls ref={ctl} key={mode} makeDefault target={[0, 0, 0]} enablePan={false} enableDamping={false} autoRotateSpeed={0.15}
     onStart={() => { busy.current = true; }} onEnd={() => { busy.current = false; idleSince.current = performance.now(); }}
     maxDistance={400} zoomSpeed={3} />;
 }
@@ -366,6 +450,27 @@ function PerfProbe({ out }: { out: MutableRefObject<PerfSample> }) {
   return null;
 }
 
+// The root translates with the floating origin. Its local zero is always the Earth centre.
+const axes = [
+  { label:"X", end:eciToScene([8400,0,0]), color:"#ed888b" },
+  { label:"Y", end:eciToScene([0,8400,0]), color:"#7ad9ac" },
+  { label:"Z", end:eciToScene([0,0,8400]), color:"#85b6ff" },
+];
+function EarthAxes({layer,earth}:{layer:LayerRef;earth:EarthRef}) {
+  const [visible,setVisible] = useState(!tracking.applied);
+  useEffect(()=>{
+    const refresh = ()=>setVisible(!tracking.on);
+    refresh();
+    window.addEventListener("orbis:tracking",refresh);
+    return ()=>window.removeEventListener("orbis:tracking",refresh);
+  },[]);
+  if (!visible) return null;
+  return <group>{axes.map(({label,end,color})=><group key={label}>
+    <Line points={[[0,0,0],end]} color={color} transparent opacity={0.68} depthWrite={false} lineWidth={1.35}/>
+    <group position={end}><ScreenLabel layer={layer} earth={earth} text={label}/></group>
+  </group>)}</group>;
+}
+
 function SkyFollowsCamera({ children }: { children: React.ReactNode }) {
   const g = useRef<THREE.Group>(null);
   const { camera } = useThree();
@@ -379,7 +484,6 @@ const World = memo(function World({ missionRef, mode, freeTarget, freeZoom, qual
 }) {
   const live = useRef<LiveMap>({});
   const orientation = useRef({ gmst: 0, sun: new THREE.Vector3(1, 0, 0) });
-  const moon = useRef<Vec3 | null>(null);
   const [skyMap, setSkyMap] = useState<boolean | null>(null);
   const onSky = useCallback((ok: boolean) => { setSkyMap(ok); onSkyStatus?.(ok); }, [onSkyStatus]);
   const focusRef = useRef(new THREE.Vector3());
@@ -389,25 +493,24 @@ const World = memo(function World({ missionRef, mode, freeTarget, freeZoom, qual
 
   useFrame(() => {
     const ms = missionRef.current;
-    live.current = liveStates(ms);
+    const now = frameNow();
+    const dt = displayDelta(ms, now);
+    live.current = liveStates(ms, dt);
     const lp = ms.session?.operating_mode === "live_monitoring" ? ms.live?.payload : undefined;
     if (lp) { // live monitoring runs on the UTC clock: Earth rotation, Sun and Moon from the server's live sample
-      const dt = Math.min(3, (performance.now() - (ms.live?.receivedAt ?? performance.now())) / 1000);
+      const dt = Math.max(0, Math.min(30, (now - (ms.live?.receivedAt ?? now)) / 1000));
       orientation.current.gmst = lp.gmst_rad + 7.2921159e-5 * dt;
       orientation.current.sun.set(...eciDirToScene(lp.sun_eci));
-      moon.current = lp.moon_eci_km;
       return;
     }
     const or = ms.orientation;
     if (or) {
       const gm = or.gmst_rad, sun = or.sun_eci;
       // interpolate Earth rotation with the same display clock (sidereal rate)
-      const dt = ms.clock?.running && !ms.stale && ms.stateReceivedAt != null ? Math.min(3, (performance.now() - ms.stateReceivedAt) / 1000) * ms.clock.time_scale : 0;
       orientation.current.gmst = gm + 7.2921159e-5 * dt;
       orientation.current.sun.set(...eciDirToScene(sun));
-      moon.current = or.moon_eci_km ?? null;
     }
-  });
+  }, -2); // Publish this frame's positions before camera controls, models and labels.
 
   const traj = useMemo(() => {
     const t = session?.trajectories ?? {};
@@ -433,20 +536,21 @@ const World = memo(function World({ missionRef, mode, freeTarget, freeZoom, qual
       {SKY_ENABLED ? <StarMapBackground onStatus={onSky} /> : null}
       <SkyFollowsCamera>
         {skyMap !== true && <Stars count={quality.stars} />}
-        <Sun orientation={orientation} />
       </SkyFollowsCamera>
-      <ambientLight intensity={0.05} />
+      <ambientLight intensity={liveMode ? 0.55 : 0.05} />
       {/* Local reflection environment for metallic spacecraft materials (no network HDRI):
           a bright sun-like source plus dim blue earthshine. Affects only standard materials (the models). */}
-      <Environment resolution={64} frames={1}>
+      <Environment resolution={64} frames={1} backgroundIntensity={0.012}>
         <Lightformer form="circle" intensity={6} position={[12, 6, 4]} scale={5} />
         <Lightformer form="rect" intensity={0.8} color="#4a7bd8" position={[0, -12, 0]} rotation-x={Math.PI / 2} scale={[40, 40, 1]} />
         <Lightformer form="rect" intensity={0.15} position={[0, 12, 0]} rotation-x={-Math.PI / 2} scale={[40, 40, 1]} />
       </Environment>
       <SunLight orientation={orientation} />
       <group ref={root}>
+        {mode === "global" && (liveMode ? session?.live?.selected != null || !!session?.live?.inspect : !!session?.selected_object) &&
+          <EarthAxes layer={layer} earth={root}/>}
+
         <Earth segments={quality.segments} clouds={quality.clouds} orientation={orientation} onTextureStatus={onTextureStatus} />
-        <Moon moon={moon} segments={Math.max(48, quality.segments / 2)} />
         {overlays.trajectories && <TrajVisibility scaleRef={scaleRef}>{meta.map((o) => traj[o.object_id] && (
           <Line key={o.object_id} points={traj[o.object_id]} color={o.role === "primary" ? COLORS.primary : COLORS.secondary}
             lineWidth={1.6} transparent opacity={0.9} />
@@ -455,7 +559,7 @@ const World = memo(function World({ missionRef, mode, freeTarget, freeZoom, qual
             color={c.status === "approved" ? COLORS.candidateApproved : c.status === "validated" ? COLORS.candidateOk : COLORS.candidateBad} />
         ))}{branchPts && <Line points={branchPts} color="#ffffff" lineWidth={3} transparent opacity={0.95} />}</TrajVisibility>}
         {!liveMode && <SecondaryMarkers mission={missionRef} />}
-        {liveMode && <LiveLayer mission={missionRef} root={root} scaleRef={scaleRef} />}
+        {liveMode && <LiveLayer layer={layer} mode={mode} mission={missionRef} root={root} scaleRef={scaleRef} />}
         <ThrusterEffect live={live} scaleRef={scaleRef} primary={meta.find((o) => o.role === "primary")?.object_id} manoeuvres={session?.manoeuvres} />
         {overlays.tca && conj && <TcaMarker conj={conj} showLabel={overlays.labels} layer={layer} earth={root} />}
         <Suspense fallback={null}>
@@ -586,6 +690,7 @@ export { R_E };
 
 /** 09G: screened synthetic secondary objects, at the server's positions (10 Hz), as fixed-size orange-red markers. */
 function SecondaryMarkers({ mission }: { mission: MutableRefObject<MissionState> }) {
+  const previous = useRef<MissionState["secondary"] | null>(null);
   const pts = useMemo(() => {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(30 * 3), 3));
@@ -597,7 +702,10 @@ function SecondaryMarkers({ mission }: { mission: MutableRefObject<MissionState>
     return p;
   }, []);
   useFrame(() => {
-    const sec = mission.current.secondary ?? [];
+    const sec = mission.current.secondary;
+    if (previous.current === sec) return;
+    previous.current = sec;
+    if (!sec) { pts.geometry.setDrawRange(0, 0); return; }
     const pos = pts.geometry.getAttribute("position") as THREE.BufferAttribute;
     sec.slice(0, 30).forEach((o, i) => { const s = eciToScene(o.r_km); pos.setXYZ(i, s[0], s[1], s[2]); });
     pos.needsUpdate = true;

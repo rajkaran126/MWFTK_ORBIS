@@ -1,3 +1,4 @@
+import { initialCatalogue } from "../simulation/groundPaths";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import type { DecisionState,
@@ -61,10 +62,21 @@ export function MissionProvider({ children }: { children: ReactNode }) {
     let hb: ReturnType<typeof setInterval> | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let disposed = false;
+    // Only this new simulator view starts empty. Do not reset another client's mission.
+    let selectedHere = role !== "simulator";
+    let inspectedHere = selectedHere;
+    const visibleCatalogue = (live: SessionSnapshot["live"]) => {
+      if (!live || role !== "simulator") return live;
+      const visible = selectedHere ? live : initialCatalogue(live);
+      return {...visible,inspect:inspectedHere ? live.inspect : null,whatif:inspectedHere ? live.whatif : null};
+    };
     let lastSeq = 0;
     let acked = -1; // last session revision acknowledged to the server (Mission Link)
+    let lastRttMs: number | null = null;
+    let lastClockOffsetMs: number | null = null;
 
     const applySnapshot = (snap: SessionSnapshot, msg: ServerEvent) => {
+      snap = {...snap,live:visibleCatalogue(snap.live)};
       genRef.current = snap.generation;
       lastSeq = msg.seq ?? lastSeq;
       setState((s) => ({
@@ -89,7 +101,15 @@ export function MissionProvider({ children }: { children: ReactNode }) {
       const beat = () => {
         if (ws.readyState !== 1) return;
         lastBeat = performance.now();
-        ws.send(JSON.stringify({ type: "HEARTBEAT", client_ts: lastBeat }));
+        ws.send(JSON.stringify({
+          type: "HEARTBEAT",
+          client_ts: lastBeat,
+          client_epoch_ms: Date.now(),
+          rtt_ms: lastRttMs,
+          clock_offset_ms: lastClockOffsetMs,
+          applied_revision: acked >= 0 ? acked : undefined,
+          generation: genRef.current ?? undefined,
+        }));
       };
       ws.onmessage = (e) => {
         // Chrome delays timers in hidden tabs (a second tab in the same window), which starved the interval heartbeat
@@ -103,7 +123,8 @@ export function MissionProvider({ children }: { children: ReactNode }) {
         // acknowledge each new session revision once it has been received (applied below, synchronously)
         if (typeof msg.revision === "number" && msg.revision > acked && ws.readyState === 1) {
           acked = msg.revision;
-          queueMicrotask(() => ws.readyState === 1 && ws.send(JSON.stringify({ type: "ACK", revision: acked })));
+          const gen = msg.generation ?? genRef.current ?? undefined;
+          queueMicrotask(() => ws.readyState === 1 && ws.send(JSON.stringify({ type: "ACK", revision: acked, generation: gen })));
         }
         if (msg.type === "SESSION_SNAPSHOT" || msg.type === "SCENARIO_CHANGED" || msg.type === "SIMULATION_RESET" || msg.type === "MANOEUVRE_EXECUTED") {
           if (msg.type === "SESSION_SNAPSHOT") setState((s) => ({ ...s, live: null, linkRefused: null, link: (msg.payload as { link?: MissionState["link"] }).link ?? s.link }));
@@ -119,6 +140,11 @@ export function MissionProvider({ children }: { children: ReactNode }) {
           ws.send(JSON.stringify({ type: "REQUEST_SNAPSHOT" })); // we missed a timeline change: resync
           return;
         }
+        if (msg.type === "LIVE_SELECTED") selectedHere = true;
+        if (msg.type === "LIVE_INSPECT") inspectedHere = true;
+        if (msg.type === "MODE_CHANGED" && role === "simulator") selectedHere = inspectedHere = false;
+        const incomingLive = msg.type === "MODE_CHANGED" ? visibleCatalogue(msg.payload.live)
+          : msg.type === "LIVE_CATALOGUE" ? visibleCatalogue(msg.payload) : undefined;
         if (msg.type === "COMMAND_ACK" || msg.type === "COMMAND_REJECTED") {
           const p = msg.payload as { command_id: string; reason?: string; duplicate?: boolean };
           const entry = pending.current.get(p.command_id);
@@ -146,9 +172,9 @@ export function MissionProvider({ children }: { children: ReactNode }) {
               return s.session ? { ...next, session: { ...s.session, ...(msg.payload as DecisionState), revision: msg.revision ?? s.session.revision } } : next;
             case "MODE_CHANGED":
               return s.session ? { ...next, clock: msg.payload.clock ?? s.clock, live: msg.payload.operating_mode === "simulation" ? null : s.live,
-                session: { ...s.session, operating_mode: msg.payload.operating_mode, live: msg.payload.live } } : next;
+                session: { ...s.session, operating_mode: msg.payload.operating_mode, live: incomingLive } } : next;
             case "LIVE_CATALOGUE":
-              return s.session ? { ...next, session: { ...s.session, live: msg.payload } } : next;
+              return s.session ? { ...next, session: { ...s.session, live: incomingLive } } : next;
             case "LIVE_SELECTED":
               return s.session ? { ...next, session: { ...s.session, live: { ...(s.session.live ?? { available: true }), ...msg.payload } } } : next;
             case "LIVE_STATE":
@@ -165,9 +191,17 @@ export function MissionProvider({ children }: { children: ReactNode }) {
               return s.session ? { ...next, presentationAt: performance.now(), session: { ...s.session, presentation: msg.payload.presentation } } : next;
             case "CAMERA_REQUESTED":
               return s.session ? { ...next, session: { ...s.session, camera_request: msg.payload } } : next;
-            case "HEARTBEAT":
-              return typeof msg.payload.client_ts === "number"
-                ? { ...next, latencyMs: (performance.now() - msg.payload.client_ts) / 2 } : next;
+            case "HEARTBEAT": {
+              if (typeof msg.payload.client_ts !== "number") return next;
+              const rtt = Math.max(0, performance.now() - msg.payload.client_ts);
+              lastRttMs = Math.round(rtt * 100) / 100;
+              if (typeof msg.payload.server_ts_ms === "number" && typeof msg.payload.client_epoch_ms === "number") {
+                // NTP-inspired midpoint estimate (affected by network asymmetry)
+                const midpoint = msg.payload.client_epoch_ms + rtt / 2;
+                lastClockOffsetMs = Math.round((msg.payload.server_ts_ms - midpoint) * 100) / 100;
+              }
+              return { ...next, latencyMs: rtt / 2, clockOffsetMs: lastClockOffsetMs };
+            }
             case "STATE_UPDATE":
               return {
                 ...next, clock: msg.payload.clock ?? s.clock, objects: msg.payload.objects ?? s.objects, secondary: msg.payload.secondary_objects ?? s.secondary,

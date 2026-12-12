@@ -26,7 +26,7 @@ export function StarMapBackground({ onStatus }: { onStatus: (loaded: boolean) =>
       t.colorSpace = THREE.SRGBColorSpace;
       tex = t;
       scene.background = t;
-      scene.backgroundIntensity = 1.0;
+      scene.backgroundIntensity = 0.012;
       onStatus(true);
     }, undefined, () => alive && onStatus(false));
     return () => {

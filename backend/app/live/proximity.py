@@ -232,7 +232,19 @@ def pair_tca(monitor, a: int, b: int, hours: float = 24.0, step: float = 30.0) -
     _, r2, v2 = sb.sgp4(jd, fr + t / 86400.0)
     jt = jd + fr + t / 86400.0
     ea_, rr = monitor.entries[ia], monitor.entries[ib]
-    return {"a": a, "b": b, "name_a": ea_["name"], "name_b": rr["name"], "tca_utc": (t0 + timedelta(seconds=t)).isoformat(), "tca_offset_s": t,
+    # Dense samples near the minimum keep the two forecast arcs on their own TCA endpoints.
+    def encounter_arc(sat):
+        points = []
+        for u in range(-16, 17):
+            offset = t + math.copysign(60 * (u / 16) ** 2, u)
+            err, r, _ = sat.sgp4(jd, fr + offset / 86400.0)
+            if err:
+                return []
+            points.append([round(float(c), 3) for c in _j2000(jd + fr + offset / 86400.0, r)])
+        return points
+
+    return {"arc_a": encounter_arc(sa), "arc_b": encounter_arc(sb),
+            "a": a, "b": b, "name_a": ea_["name"], "name_b": rr["name"], "tca_utc": (t0 + timedelta(seconds=t)).isoformat(), "tca_offset_s": t,
             "miss_km": round(float(res.fun), 3), "rel_speed_km_s": round(float(np.linalg.norm(np.subtract(v1, v2))), 3),
             "r_a_tca_km": [round(float(c), 3) for c in _j2000(jt, r1)], "r_b_tca_km": [round(float(c), 3) for c in _j2000(jt, r2)],
             "current_distance_km": round(float(d[0]), 2), "window_hours": hours}
@@ -243,6 +255,8 @@ def inspect(monitor, norad_ids: list[int], hours: float = 24.0) -> dict:
     ids = [n for n in dict.fromkeys(norad_ids) if n in monitor.index][:4]
     pairs = [p for i, a in enumerate(ids) for b in ids[i + 1:] if (p := pair_tca(monitor, a, b, hours))]
     pairs.sort(key=lambda p: p["miss_km"])
-    return {"norad_ids": ids, "pairs": pairs, "computed_utc": datetime.now(timezone.utc).isoformat(),
+    epoch = datetime.now(timezone.utc)
+    tracks = {str(n): monitor.track(n, epoch) for n in ids}
+    return {"norad_ids": ids, "tracks": tracks, "pairs": pairs, "computed_utc": datetime.now(timezone.utc).isoformat(),
             "method": "pairwise SGP4 (30 s grid) + bounded Brent refinement over the next 24 h",
             "disclaimer": DISCLAIMER, "seconds": round(time.perf_counter() - t, 3)}
