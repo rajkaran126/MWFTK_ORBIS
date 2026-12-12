@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { LinkBadge, PairingGate } from "../../components/MissionLink";
 import { CAMERA_MODES, canonicalMode, OrbitalScene, setTracking, tracking, QUALITY, type CameraMode, type Overlays, type PerfSample } from "../../rendering/OrbitalScene";
 import { useMission, useMissionCommand } from "../../providers/MissionProvider";
 import { formatSimTime, simUtc } from "../../utils/format";
@@ -64,6 +65,7 @@ export function SpaceSimulator() {
 
   return (
     <div className="simx" ref={rootRef}>
+      <PairingGate role="simulator" />
       {gl ? (
         <ErrorBoundary fallback={(e) => <div className="sim-fallback">3D rendering failed: {e.message}. Orbital state remains available on the Ground Station.</div>}>
           <OrbitalScene mission={mission} mode={mode} quality={QUALITY[q]} overlays={overlays} perf={perfRef} onTextureStatus={onTex} onSkyStatus={onSky} />
@@ -76,6 +78,7 @@ export function SpaceSimulator() {
       <header className="hud hud-tl">
         <Link to="/" className="hud-brand">VYOMA · Space Simulation</Link>
         <div className="hud-row">
+          <LinkBadge />
           <span className={`pill ${connection === "open" && !stale ? "ok" : "bad"}`}>{connection === "open" ? (stale ? "Stale state" : "Live") : connection}</span>
           <span>Session <b>{session?.session_id ?? "—"}</b></span>
           <span>Gen {session?.generation ?? "—"}</span>
@@ -97,13 +100,13 @@ export function SpaceSimulator() {
         </label>
         <span className="hud-hint">{MODE_HINT[mode] ?? ""}</span>
         <TwinHud />
-        <div className="hud-toggles">
+        {!live && <div className="hud-toggles">
           {(["labels", "trajectories", "velocity", "tca", "uncertainty"] as (keyof Overlays)[]).map((k) => (
             <button key={k} className={overlays[k] ? "on" : ""} onClick={() => toggle(k)} aria-pressed={overlays[k]}>
               {{ labels: "Labels", trajectories: "Orbits", velocity: "Velocity", tca: "Closest approach", uncertainty: "Uncertainty" }[k]}
             </button>
           ))}
-        </div>
+        </div>}
         <div className="hud-perf mono">{perf && perf.frames ? `${perf.fps.toFixed(0)} FPS · min ${perf.minFps.toFixed(0)} · p95 ${perf.p95FrameMs.toFixed(1)} ms` : "measuring FPS…"}</div>
       </aside>
 

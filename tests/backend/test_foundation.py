@@ -36,8 +36,9 @@ def test_ws_two_clients_share_session():
             with c.websocket_connect("/ws/mission/vyoma-default?role=ground_station") as b:
                 snap_b = b.receive_json()
                 assert snap_b["session_id"] == snap_a["session_id"]
-                pres = a.receive_json()  # presence after A joined
-                pres = a.receive_json()  # presence after B joined
+                # presence (and Mission Link status) messages arrive in order; wait for the one after B joined
+                while not ((pres := a.receive_json())["type"] == "CLIENT_PRESENCE" and pres["payload"].get("ground_station")):
+                    pass
                 assert pres["payload"] == {"simulator": 1, "ground_station": 1}
                 b.send_json({"type": "HEARTBEAT", "client_ts": 1})
                 while (m := b.receive_json())["type"] != "HEARTBEAT":

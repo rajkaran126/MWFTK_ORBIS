@@ -19,10 +19,19 @@ export function roleForPath(path: string): ClientRole {
   return "home";
 }
 
+/** Mission Link device token for this browser and role (issued by pairing; kept in localStorage). */
+export const deviceKey = (role: ClientRole) => `vyoma.device.${role}`;
+
 function wsUrl(role: ClientRole) {
   const proto = location.protocol === "https:" ? "wss" : "ws";
   return `${proto}://${location.host}/ws/mission/${DEFAULT_SESSION}?role=${role}`;
 }
+/** Device token sent as a WebSocket subprotocol (kept out of URLs and server access logs). */
+function wsProtocols(role: ClientRole): string[] {
+  const dev = typeof localStorage !== "undefined" ? localStorage.getItem(deviceKey(role)) : null;
+  return dev && /^[0-9a-f-]{36}$/i.test(dev) ? ["vyoma", `device.${dev}`] : ["vyoma"];
+}
+const LINK_TIMEOUT_MS = 6000; // Mission Link: no server traffic for 6 s => connection lost, reconnect
 
 // crypto.randomUUID only exists in secure contexts; LAN http:// pages need a fallback.
 const newId = () =>
@@ -53,6 +62,7 @@ export function MissionProvider({ children }: { children: ReactNode }) {
     let retry: ReturnType<typeof setTimeout> | undefined;
     let disposed = false;
     let lastSeq = 0;
+    let acked = -1; // last session revision acknowledged to the server (Mission Link)
 
     const applySnapshot = (snap: SessionSnapshot, msg: ServerEvent) => {
       genRef.current = snap.generation;
@@ -66,9 +76,10 @@ export function MissionProvider({ children }: { children: ReactNode }) {
     };
 
     const connect = () => {
-      const ws = new WebSocket(wsUrl(role));
+      const ws = new WebSocket(wsUrl(role), wsProtocols(role));
       wsRef.current = ws;
       lastSeq = 0; // a new connection starts a fresh sequence window via its snapshot
+      acked = -1;
       ws.onopen = () => {
         attempt.current = 0;
         setState((s) => ({ ...s, connection: "open" }));
@@ -76,8 +87,17 @@ export function MissionProvider({ children }: { children: ReactNode }) {
       };
       ws.onmessage = (e) => {
         const msg = JSON.parse(e.data) as ServerEvent;
+        if (msg.type === "LINK_REFUSED") {
+          setState((s) => ({ ...s, linkRefused: msg.payload as { reason: string; code: number } }));
+          return;
+        }
+        // acknowledge each new session revision once it has been received (applied below, synchronously)
+        if (typeof msg.revision === "number" && msg.revision > acked && ws.readyState === 1) {
+          acked = msg.revision;
+          queueMicrotask(() => ws.readyState === 1 && ws.send(JSON.stringify({ type: "ACK", revision: acked })));
+        }
         if (msg.type === "SESSION_SNAPSHOT" || msg.type === "SCENARIO_CHANGED" || msg.type === "SIMULATION_RESET" || msg.type === "MANOEUVRE_EXECUTED") {
-          if (msg.type === "SESSION_SNAPSHOT") setState((s) => ({ ...s, live: null }));
+          if (msg.type === "SESSION_SNAPSHOT") setState((s) => ({ ...s, live: null, linkRefused: null, link: (msg.payload as { link?: MissionState["link"] }).link ?? s.link }));
           if (msg.type !== "SESSION_SNAPSHOT" && (msg.seq ?? 0) <= lastSeq) return;
           return applySnapshot(msg.payload as SessionSnapshot, msg);
         }
@@ -106,6 +126,8 @@ export function MissionProvider({ children }: { children: ReactNode }) {
           switch (msg.type) {
             case "CLIENT_PRESENCE":
               return { ...next, presence: msg.payload };
+            case "LINK_STATUS":
+              return { ...next, link: msg.payload };
             case "EVENT_LOGGED":
               return s.session ? { ...next, session: { ...s.session, events: [...s.session.events, ...msg.payload.events].slice(-500) } } : next;
             case "PREDICTION_READY":
@@ -157,11 +179,13 @@ export function MissionProvider({ children }: { children: ReactNode }) {
           }
         });
       };
-      ws.onclose = () => {
+      ws.onclose = (ev) => {
         clearInterval(hb);
         failPending("connection lost");
         if (disposed) return;
-        const delay = Math.min(10000, 500 * 2 ** attempt.current++); // exponential backoff
+        // not paired / refused: retry slowly (pairing reloads the page); otherwise exponential backoff
+        const refused = ev.code === 4401 || ev.code === 4403 || ev.code === 4409;
+        const delay = refused ? 5000 : Math.min(10000, 500 * 2 ** attempt.current++);
         setState((s) => ({ ...s, connection: "reconnecting", stale: true }));
         retry = setTimeout(connect, delay);
       };
@@ -171,6 +195,8 @@ export function MissionProvider({ children }: { children: ReactNode }) {
     // Stale-state watchdog: genuine indicator, also disables consequential controls.
     const watchdog = setInterval(() => {
       setState((s) => {
+        // Mission Link: an open socket with no server traffic for 6 s is dead; close it so we reconnect + resync
+        if (s.connection === "open" && s.lastMessageAt && Date.now() - s.lastMessageAt > LINK_TIMEOUT_MS) wsRef.current?.close();
         const stale = s.connection !== "open" || !s.lastMessageAt || Date.now() - s.lastMessageAt > STALE_MS;
         return stale === s.stale ? s : { ...s, stale };
       });

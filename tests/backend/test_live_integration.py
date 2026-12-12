@@ -1,5 +1,5 @@
 """God's Eye View integration: parsing, SGP4 reference accuracy, frames, provider policy, telemetry decoding,
-live/simulation isolation, SENTINEL tools and two-client live sync. Offline: CelesTrak is mocked."""
+live/simulation isolation, LLUVIA tools and two-client live sync. Offline: CelesTrak is mocked."""
 import asyncio
 import json
 import math

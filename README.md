@@ -303,7 +303,7 @@ samples.
   whose solar arrays and radiators turn with NASA's public telemetry, and camera key **9** to follow the selection.
 * **Kept separate:** live mode never mixes with synthetic scenarios, historical CDMs or hypothetical manoeuvres. No collision probability or CDM is
   derived from catalogue data.
-* **Agent-ready tools:** validated read-only functions and authorised UI actions for the planned SENTINEL agent (`/api/agent/tools`).
+* **Agent-ready tools:** validated read-only functions and authorised UI actions for the planned LLUVIA agent (`/api/agent/tools`).
 
 *Why:* operators see real spacecraft with honest labels: published data, estimates and telemetry are never presented as each other.
 Details, attribution and measurements: [docs/GODS_EYE_VIEW_INTEGRATION.md](docs/GODS_EYE_VIEW_INTEGRATION.md).

@@ -361,35 +361,90 @@ async def _start_presentation(ws, hub, session, cmd, role) -> None:
     await flush_events(hub, session)
 
 
+async def link_watchdog(app) -> None:
+    """Mission Link: drop clients silent for > 6 s and refresh everyone's link status every 2 s."""
+    from app.link.manager import HEARTBEAT_S
+    hub: Hub = app.state.hub
+    while True:
+        await asyncio.sleep(HEARTBEAT_S)
+        try:
+            link = app.state.link
+            for cid in link.timed_out():
+                for conns in hub.connections.values():
+                    ws = conns.get(cid)
+                    if ws is not None:
+                        try:
+                            await ws.close(code=4408)  # heartbeat timeout
+                        except Exception:
+                            pass
+                link.leave(cid)
+            for s in app.state.sessions.all():
+                await hub.broadcast(s, "LINK_STATUS", link.status(s.revision))
+        except Exception:  # never let the watchdog die
+            log.exception("link watchdog error")
+
+
 @router.websocket("/ws/mission/{session_id}")
-async def mission_ws(websocket: WebSocket, session_id: str, role: str = "observer"):
+async def mission_ws(websocket: WebSocket, session_id: str, role: str = "observer", device: str | None = None):
     manager = websocket.app.state.sessions
     hub: Hub = websocket.app.state.hub
     session = manager.get(session_id)
-    await websocket.accept()
+    # The Mission Link device token travels in the WebSocket subprotocol header ("vyoma", "device.<token>") so it
+    # never appears in URLs or access logs. (?device= is still accepted for scripted clients.)
+    protos = [p.strip() for p in websocket.headers.get("sec-websocket-protocol", "").split(",") if p.strip()]
+    device = next((p[len("device."):] for p in protos if p.startswith("device.")), device)
+    await websocket.accept(subprotocol="vyoma" if "vyoma" in protos else None)
     if session is None or role not in VALID_ROLES:
         await websocket.send_text(json.dumps({"type": "ERROR", "payload": {"reason": "unknown session or role"}}))
         await websocket.close(code=4404)
         return
 
+    from app.link.manager import LinkError
+    link = websocket.app.state.link
     client = manager.add_client(session, role)  # type: ignore[arg-type]
+    try:
+        replaced = link.admit(client.client_id, role, device)
+    except LinkError as exc:
+        manager.remove_client(session, client.client_id)
+        await websocket.send_text(json.dumps({"type": "LINK_REFUSED", "payload": {"reason": exc.reason, "code": exc.code}}))
+        await websocket.close(code=exc.code)
+        return
+    if replaced:  # same device reconnecting (snapshot recovery): the stale connection is closed
+        old = hub.connections.get(session_id, {}).pop(replaced, None)
+        manager.remove_client(session, replaced)
+        link.peers.pop(replaced, None)  # the new connection already holds the role
+        if old is not None:
+            try:
+                await old.close(code=4000)
+            except Exception:
+                pass
     hub.connections.setdefault(session_id, {})[client.client_id] = websocket
     if role in ("simulator", "ground_station"):
         session.log("CLIENT_CONNECTED", f"{role.replace('_', ' ')} connected", client_id=client.client_id)
     log.info("client joined", extra={"ctx": {"client": client.client_id, "role": role}})
-    await hub.send(websocket, session, "SESSION_SNAPSHOT", {**session.snapshot(), "client_id": client.client_id, "role": role})
+    await hub.send(websocket, session, "SESSION_SNAPSHOT", {**session.snapshot(), "client_id": client.client_id, "role": role,
+                                                            "link": link.status(session.revision)})
     await hub.broadcast(session, "CLIENT_PRESENCE", session.presence())
+    await hub.broadcast(session, "LINK_STATUS", link.status(session.revision))
 
     try:
         while True:
             raw = await websocket.receive_text()
+            link.heartbeat(client.client_id)  # any traffic counts as alive
             try:
                 msg = json.loads(raw)
             except json.JSONDecodeError:
                 await hub.send(websocket, session, "ERROR", {"reason": "invalid JSON"})
                 continue
             if msg.get("type") == "HEARTBEAT":
+                link.heartbeat(client.client_id)
                 await hub.send(websocket, session, "HEARTBEAT", {"client_ts": msg.get("client_ts")})
+                continue
+            if msg.get("type") == "ACK":  # revision acknowledgement (Mission Link)
+                link.heartbeat(client.client_id)
+                before = link.status(session.revision)["state"]
+                if link.ack(client.client_id, int(msg.get("revision", -1))) and link.status(session.revision)["state"] != before:
+                    await hub.broadcast(session, "LINK_STATUS", link.status(session.revision))
                 continue
             if msg.get("type") == "REQUEST_SNAPSHOT":  # explicit resync after stale/gap detection
                 await hub.send(websocket, session, "SESSION_SNAPSHOT", {**session.snapshot(), "client_id": client.client_id, "role": role})
@@ -433,8 +488,10 @@ async def mission_ws(websocket: WebSocket, session_id: str, role: str = "observe
         pass
     finally:
         manager.remove_client(session, client.client_id)
+        link.leave(client.client_id)
         hub.connections.get(session_id, {}).pop(client.client_id, None)
         if role in ("simulator", "ground_station"):
             session.log("CLIENT_DISCONNECTED", f"{role.replace('_', ' ')} disconnected", client_id=client.client_id)
         log.info("client left", extra={"ctx": {"client": client.client_id}})
         await hub.broadcast(session, "CLIENT_PRESENCE", session.presence())
+        await hub.broadcast(session, "LINK_STATUS", link.status(session.revision))

@@ -1,4 +1,4 @@
-"""Live-monitoring REST endpoints and the SENTINEL tool API (read-only tools open on the private network;
+"""Live-monitoring REST endpoints and the LLUVIA tool API (read-only tools open on the private network;
 UI actions require the operator token in X-Operator-Token)."""
 import hmac
 
@@ -39,7 +39,8 @@ async def live_object(norad_id: int, request: Request):
 
 @router.get("/agent/tools")
 async def agent_tools():
-    return {"tools": DECLARATIONS, "gemini_function_declarations": gemini_function_declarations()}
+    from app.agent.tools import AGENT_NAME
+    return {"agent": AGENT_NAME, "tools": DECLARATIONS, "gemini_function_declarations": gemini_function_declarations()}
 
 
 @router.post("/agent/tools/{name}")
@@ -48,7 +49,7 @@ async def agent_call(name: str, body: dict, request: Request, x_operator_token: 
     decl = next((d for d in DECLARATIONS if d["name"] == name), None)
     if decl is None:
         raise HTTPException(404, f"unknown tool '{name}'")
-    if decl["kind"] == "action" and not hmac.compare_digest(x_operator_token or "", get_settings().vyoma_operator_token):
+    if decl["kind"] == "action" and not hmac.compare_digest(x_operator_token or "", request.app.state.link._operator_token):
         raise HTTPException(403, "UI actions require the operator token (X-Operator-Token)")
     session = request.app.state.sessions.default
     try:

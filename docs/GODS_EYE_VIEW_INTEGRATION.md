@@ -16,7 +16,7 @@ application was added, and no completed VYOMA phase was rebuilt.
 | `src/layers/satellites/classify.js`, `classes.js` | Class rules (stations, imaging, nav, telecom, starlink, probes, debris) from SATCAT type and status plus name patterns | **Ported** (simplified, no UCS join): `backend/app/live/classify.py`, MIT notice included |
 | `server/providers/space/issTelemetry.js` | NASA ISSLive (Lightstreamer TLCP): item list, update decoding, station-clock signal, year-less time stamp, retry ladder, **off by default** (no terms of use) | **Protocol ported**: `backend/app/live/iss_telemetry.py`, also opt-in |
 | `src/layers/satellites/issArticulation.js` | Joint axes: SARJ about the truss axis, BGA about each mast, TRRJ radiators; rate-limited turning | **Axis convention and rate limit reused**; geometry is VYOMA's own procedural model (`frontend/src/rendering/LiveLayer.tsx`) |
-| `server/mcp/server.js` | Tool catalogue served over MCP, capped results with a `truncated` flag | **Pattern informed** the SENTINEL tool registry (`backend/app/agent/tools.py`) |
+| `server/mcp/server.js` | Tool catalogue served over MCP, capped results with a `truncated` flag | **Pattern informed** the LLUVIA tool registry (`backend/app/agent/tools.py`) |
 | `src/data/satellites.js`, `satellitePass.js`, layer rendering (Cesium) | Cesium-specific rendering and observer pass prediction | Not reused (Cesium-bound; pass prediction out of scope) |
 | `DATA_SOURCES.md`, `LICENSE`, `THIRD_PARTY_NOTICES.md` | MIT covers code only; CelesTrak citation; ISSLive has no terms | Followed: see section 7 |
 
@@ -75,7 +75,7 @@ NASA ISSLive (opt-in) ──► IssTelemetry ─┤
 - Per feed: source (network, memory, stale or none), age and error.
 - Provider throttling status is also shown.
 
-## 4. SENTINEL tool layer (agent-ready, no agent yet)
+## 4. LLUVIA tool layer (agent-ready, no agent yet)
 
 `backend/app/agent/tools.py` and `/api/agent/tools` (GET returns the declarations plus Gemini-ready `functionDeclarations`).
 
@@ -179,7 +179,7 @@ Example results: HST against the catalogue gave COSMOS 1975 at 15.27 km and 24.7
 - The authoritative live monitor: one SGP4 evaluation shared by all clients, catalogue versioning, operating modes and isolation from the simulation branch.
 - Vectorised SGP4 with VYOMA's frame chain; pole-safe WGS-84 geodetic conversion.
 - The live/simulation command guards and the presentation interaction.
-- The SENTINEL tool registry, its validation and its audit-logged UI actions.
+- The LLUVIA tool registry, its validation and its audit-logged UI actions.
 - The Live Monitoring workspace, the simulator live layer, the procedural articulated ISS model and the live-follow camera.
 - The tests, measurements and this document.
 

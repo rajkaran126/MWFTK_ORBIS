@@ -1,3 +1,4 @@
+import { PairSimulatorPanel } from "../components/MissionLink";
 import { useMission } from "../providers/MissionProvider";
 import { useReadiness } from "../hooks/useReadiness";
 
@@ -7,6 +8,7 @@ export function SystemSettings() {
   const row = (k: string, v: React.ReactNode) => <tr><th>{k}</th><td>{v}</td></tr>;
   return (
     <div className="settings">
+      <PairSimulatorPanel />
       <section className="gs-panel">
         <h1>System settings</h1>
         <p className="muted small">Read-only status. Configuration lives in the server's <code>.env</code> (see <code>.env.example</code>).</p>

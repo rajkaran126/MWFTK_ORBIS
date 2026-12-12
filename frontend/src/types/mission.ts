@@ -11,7 +11,7 @@ export type ServerEventType =
   | "CAMERA_REQUESTED" | "EVENT_LOGGED" | "MANOEUVRE_REJECTED"
   | "MODE_CHANGED" | "LIVE_CATALOGUE" | "LIVE_STATE" | "LIVE_SELECTED" | "UI_NAVIGATE"
   | "OPTIMIZATION_READY" | "COUNTERFACTUALS_READY" | "BRANCH_SELECTED" | "SCREENING_READY" | "LIVE_SCREENING"
-  | "LIVE_INSPECT" | "LIVE_WHATIF"; // VYOMA additions
+  | "LIVE_INSPECT" | "LIVE_WHATIF" | "LINK_STATUS" | "LINK_REFUSED"; // VYOMA additions
 
 export type CommandType =
   | "PLAY" | "PAUSE" | "SET_TIME_SCALE" | "LOAD_SCENARIO" | "RESET_SCENARIO" | "SEEK_SIMULATION"
@@ -142,6 +142,12 @@ export interface LiveWhatIf {
   twin_vs_sgp4_km: number; representative: boolean; trajectory_original: Vec3[]; trajectory_revised: Vec3[];
   constraints: { constraint: string; passed: boolean; detail: string }[]; method: string; disclaimer: string; seconds: number;
 }
+export interface LinkRole { online: boolean; paired: boolean; acked_revision: number | null; last_seen_s: number | null }
+export interface LinkStatus {
+  state: "synchronised" | "synchronising" | "awaiting_ground_station" | "awaiting_simulator" | "no_devices";
+  revision: number; roles: { simulator: LinkRole; ground_station: LinkRole }; required: boolean;
+  pairing_code_active: boolean; heartbeat_s: number; timeout_s: number;
+}
 export interface LiveEstimate {
   norad_id: number; name: string; utc: string; provenance: "propagated_estimate"; r_km: Vec3; v_km_s: Vec3; frame: string;
   latitude_deg: number; longitude_deg: number; altitude_km: number; speed_km_s: number; element_set_version: string;
@@ -208,5 +214,7 @@ export interface MissionState {
   presentationAt?: number | null;
   live?: { payload: LiveStatePayload; receivedAt: number; prev?: LiveStatePayload } | null; // authoritative SGP4 samples (1 Hz)
   navigate?: { page: string; at: number } | null;
+  link?: LinkStatus | null; // Mission Link status from the server
+  linkRefused?: { reason: string; code: number } | null; // this device is not paired / role held elsewhere
   secondary?: { object_id: string; r_km: Vec3 }[]; // screened synthetic secondary objects (server positions) // performance.now() when the presentation state last arrived (local stage-timer extrapolation)
 }

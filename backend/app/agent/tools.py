@@ -1,4 +1,4 @@
-"""SENTINEL tool layer: validated functions an agent (e.g. Gemini Live function calling) may call.
+"""LLUVIA tool layer: validated functions an agent (e.g. Gemini Live function calling) may call.
 
 Design rules:
   * Every numeric value returned comes from VYOMA's engines (CelesTrak data, SGP4, the session state). The agent only
@@ -10,6 +10,8 @@ Design rules:
 The agent itself (model, prompts, audio) is not part of this module.
 """
 from __future__ import annotations
+
+AGENT_NAME = "LLUVIA"  # the VYOMA conversational agent (Gemini function calling / Gemini Live, Phase 10 steps 3-4)
 
 import uuid
 from datetime import datetime, timezone

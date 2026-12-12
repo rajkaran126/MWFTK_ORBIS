@@ -3,6 +3,7 @@ import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useMission } from "../../providers/MissionProvider";
 import { useReadiness } from "../../hooks/useReadiness";
 import "../../ground-station/gs.css";
+import { LinkBadge, PairingGate } from "../../components/MissionLink";
 
 export const GS_MODULES = [
   { path: "", label: "Mission Overview", icon: "◎" },
@@ -28,6 +29,7 @@ function TopBar() {
   return (
     <header className="gs-topbar" aria-label="Mission status">
       <div className="tb-title">VYOMA Ground Station</div>
+      <div className="tb-item"><LinkBadge /></div>
       {item("Session", session?.session_id ?? "—")}
       {item("Server", connection === "open" ? (stale ? "stale" : "connected") : connection, live ? "ok" : "bad")}
       {item("Simulator", connection !== "open" ? "unknown" : presence.simulator ? "online" : "offline", connection === "open" && presence.simulator ? "ok" : "warn")}
@@ -80,6 +82,7 @@ export function GroundStationLayout() {
         <p className="gs-nav-foot">SW-5 · live public data · no real spacecraft are commanded</p>
       </aside>
       <div className="gs-body">
+        <PairingGate role="ground_station" />
         <TopBar />
         <main className="gs-main"><Outlet /></main>
       </div>

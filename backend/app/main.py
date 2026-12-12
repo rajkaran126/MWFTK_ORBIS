@@ -16,7 +16,8 @@ from app.prediction.service import get_service
 from app.core.config import REPO_ROOT, get_settings
 from app.core.logging import configure_logging, get_logger
 from app.sessions.manager import SessionManager
-from app.websocket.mission import Hub, router as ws_router, simulation_loop
+from app.websocket.mission import Hub, link_watchdog, router as ws_router, simulation_loop
+from app.api.link import router as link_router
 
 settings = get_settings()
 configure_logging(settings.vyoma_log_level)
@@ -27,6 +28,14 @@ log = get_logger("main")
 async def lifespan(app: FastAPI):
     app.state.sessions = SessionManager(settings.vyoma_default_session_id)
     app.state.hub = Hub()
+    from app.link.manager import MissionLink
+    op_token = settings.vyoma_operator_token
+    if settings.operator_token_is_default:
+        import secrets
+        op_token = secrets.token_urlsafe(9)  # never accept the placeholder: a one-time token for this run
+        settings.vyoma_operator_token = op_token  # one token for every check (link, agent actions, manoeuvre approval)
+        print(f"\n  VYOMA Mission Link: operator token for this run = {op_token}\n  (set VYOMA_OPERATOR_TOKEN in .env to fix it)\n", flush=True)
+    app.state.link = MissionLink(op_token, settings.vyoma_link_required)
     app.state.predictions = get_service()  # loads trained models in a background thread
     from app.core.config import REPO_ROOT
     from app.live.celestrak import CelesTrak
@@ -41,9 +50,11 @@ async def lifespan(app: FastAPI):
         if settings.vyoma_default_mode in ("simulation", "live_monitoring"):
             s.operating_mode = settings.vyoma_default_mode
     loop = asyncio.create_task(simulation_loop(app, settings.vyoma_state_hz))
+    watchdog = asyncio.create_task(link_watchdog(app))
     log.info("VYOMA backend started", extra={"ctx": {"session": settings.vyoma_default_session_id, "state_hz": settings.vyoma_state_hz}})
     yield
     loop.cancel()
+    watchdog.cancel()
     live_load.cancel()
     await app.state.live.iss.stop()
 
@@ -59,6 +70,7 @@ app.add_middleware(
 app.include_router(system_router)
 app.include_router(intelligence_router)
 app.include_router(live_router)
+app.include_router(link_router)
 app.include_router(ws_router)
 
 # Production/LAN mode: serve the built frontend from the same origin.
