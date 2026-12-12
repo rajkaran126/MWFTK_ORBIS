@@ -4,11 +4,11 @@ For each conjunction that involves an object Space-Track types as DEBRIS it repo
   * the threatened object (the other side: an active PAYLOAD, a ROCKET BODY, other debris or UNKNOWN);
   * the fragmentation source: Space-Track names fragments after their parent ("FENGYUN 1C DEB" -> "FENGYUN 1C");
   * the Pc trend across the published updates and a threat tier.
-Threat tiers are VYOMA's DISPLAY rule on Space-Track's published Pc (configurable below), not an operational standard:
+Threat tiers are ORBIS's DISPLAY rule on Space-Track's published Pc (configurable below), not an operational standard:
   HIGH      latest Pc >= HIGH_PC, or latest Pc >= ELEVATED_PC and Pc rose at least RISE_FACTOR x across updates
   ELEVATED  latest Pc >= ELEVATED_PC
   MONITOR   otherwise
-No VYOMA model output is involved: every number is Space-Track's.
+No ORBIS model output is involved: every number is Space-Track's.
 """
 from __future__ import annotations
 
@@ -98,7 +98,7 @@ def analyse(events: list[dict], now: datetime | None = None) -> dict:
     up = [r for r in rows if r["upcoming"]]
     return {
         "rule": {"high_pc": HIGH_PC, "elevated_pc": ELEVATED_PC, "rise_factor": RISE_FACTOR,
-                 "note": "VYOMA display tiers on Space-Track's published Pc; not an operational standard."},
+                 "note": "ORBIS display tiers on Space-Track's published Pc; not an operational standard."},
         "summary": {"debris_conjunctions": len(rows), "upcoming": len(up),
                     "upcoming_by_tier": {t: sum(r["tier"] == t for r in up) for t in TIERS},
                     "upcoming_threatening_active_payloads": sum(r["threatened_is_active_payload"] for r in up),

@@ -62,7 +62,7 @@ async def simulation_loop(app, hz: float) -> None:
     period = 1.0 / hz
     last = time.monotonic()
     from app.core.config import get_settings
-    live_period = 1.0 / max(0.2, get_settings().vyoma_live_state_hz)
+    live_period = 1.0 / max(0.2, get_settings().orbis_live_state_hz)
     next_live = 0.0
     while True:
         await asyncio.sleep(period)
@@ -308,7 +308,7 @@ async def _start_presentation(ws, hub, session, cmd, role) -> None:
     reason = None
     if role != "ground_station":
         reason = "START_PRESENTATION requires the ground-station operator role"
-    elif not hmac.compare_digest(str(cmd.payload.get("operator_token", "")), get_settings().vyoma_operator_token):
+    elif not hmac.compare_digest(str(cmd.payload.get("operator_token", "")), get_settings().orbis_operator_token):
         reason = "operator authorisation failed (invalid operator token)"
     if reason:
         session.log("COMMAND_REJECTED", f"START_PRESENTATION rejected: {reason}", command_id=cmd.command_id, role=role)
@@ -393,11 +393,11 @@ async def mission_ws(websocket: WebSocket, session_id: str, role: str = "observe
     manager = websocket.app.state.sessions
     hub: Hub = websocket.app.state.hub
     session = manager.get(session_id)
-    # The Mission Link device token travels in the WebSocket subprotocol header ("vyoma", "device.<token>") so it
+    # The Mission Link device token travels in the WebSocket subprotocol header ("orbis", "device.<token>") so it
     # never appears in URLs or access logs. (?device= is still accepted for scripted clients.)
     protos = [p.strip() for p in websocket.headers.get("sec-websocket-protocol", "").split(",") if p.strip()]
     device = next((p[len("device."):] for p in protos if p.startswith("device.")), device)
-    await websocket.accept(subprotocol="vyoma" if "vyoma" in protos else None)
+    await websocket.accept(subprotocol="orbis" if "orbis" in protos else None)
     if session is None or role not in VALID_ROLES:
         await websocket.send_text(json.dumps({"type": "ERROR", "payload": {"reason": "unknown session or role"}}))
         await websocket.close(code=4404)

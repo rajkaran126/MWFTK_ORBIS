@@ -1,4 +1,4 @@
-# VYOMA — Test and benchmark report (Phase 08)
+# ORBIS — Test and benchmark report (Phase 08)
 
 Every number here was **measured**. Targets are labelled as targets. Each result names its machine and conditions.
 
@@ -44,7 +44,7 @@ These are **not** two-physical-device tests. Two WebSocket clients (simulator + 
 
 ### 1.3 Two physical laptops: manual checklist (still to do on the real hardware)
 
-Run `scripts\start-vyoma.ps1 -Prod` on Laptop 1, open the URLs it prints on Laptop 2, then tick each item:
+Run `scripts\start-orbis.ps1 -Prod` on Laptop 1, open the URLs it prints on Laptop 2, then tick each item:
 
 - [ ] Both laptops show the same session ID, scenario and simulation time
 - [ ] Pause and play from Laptop 2: Laptop 1 stops and starts
@@ -115,7 +115,7 @@ GPU memory is not visible to web pages; read it from Task Manager → Performanc
 | Secrets server-side, environment variables | `.env` (git-ignored); the operator token is checked server-side in constant time |
 | Input validation | Pydantic for REST and WebSocket commands; per-command payload checks; benchmark upload validated and size-limited |
 | Role separation | Clock, prediction, candidates and approvals: ground-station role only; approval and presentation start also need the operator token |
-| Private network only | ASGI guard on HTTP **and** WebSocket: loopback, RFC 1918, link-local and ULA only (`VYOMA_ALLOW_PUBLIC_CLIENTS=false`) |
+| Private network only | ASGI guard on HTTP **and** WebSocket: loopback, RFC 1918, link-local and ULA only (`ORBIS_ALLOW_PUBLIC_CLIENTS=false`) |
 | Default-token warning | `/api/ready` → `operator_token: warning`; the start script warns too |
 | No duplicate execution | Status machine plus idempotent commands (tested) |
 

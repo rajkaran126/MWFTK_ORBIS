@@ -4,12 +4,12 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 
-WS = "/ws/mission/vyoma-default?role="
+WS = "/ws/mission/orbis-default?role="
 
 
 def send(ws, t, **kw):
     cid = uuid.uuid4().hex
-    ws.send_json({"type": t, "command_id": cid, "session_id": "vyoma-default", **kw})
+    ws.send_json({"type": t, "command_id": cid, "session_id": "orbis-default", **kw})
     return cid
 
 
@@ -48,6 +48,6 @@ def test_events_are_pushed_live_and_queryable():
         assert any(e["kind"] == "SET_TIME_SCALE" for e in logged)
         ids = [e["event_id"] for e in logged]
         assert ids == sorted(ids)
-        body = c.get("/api/sessions/vyoma-default/events", params={"kind": "SET_TIME_SCALE"}).json()
+        body = c.get("/api/sessions/orbis-default/events", params={"kind": "SET_TIME_SCALE"}).json()
         assert body["total"] >= 1 and all(e["kind"] == "SET_TIME_SCALE" for e in body["events"])
         assert c.get("/api/sessions/ghost/events").status_code == 404

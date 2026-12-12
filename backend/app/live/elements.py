@@ -1,11 +1,11 @@
-"""Orbital element parsing (CelesTrak OMM JSON and TLE text) and vectorised SGP4 states in VYOMA's ECI frame.
+"""Orbital element parsing (CelesTrak OMM JSON and TLE text) and vectorised SGP4 states in ORBIS's ECI frame.
 
 Parsing rules adapted from God's Eye View `src/sources/orbitalElements.js` (pinned commit c4c9ecc3c5ad6a9338bcd416d03473fb12fa6e11):
 OMM JSON is preferred because only OMM carries catalogue numbers above 99999; TLE text is still accepted;
 a record without a catalogue number or epoch is skipped without dropping the records that follow.
 Original work Copyright (c) 2026 Bilawal Sidhu, MIT License (see THIRD_PARTY_NOTICES.md).
 
-SGP4 itself is the `sgp4` library (Vallado et al.); TEME -> J2000 reuses VYOMA's existing conversion
+SGP4 itself is the `sgp4` library (Vallado et al.); TEME -> J2000 reuses ORBIS's existing conversion
 (app.orbital_physics.sgp4_prop). Nothing here invents a state: every position is an SGP4 estimate from
 published elements, and is labelled as such.
 """

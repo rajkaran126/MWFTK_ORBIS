@@ -43,7 +43,7 @@ def test_check_reports_ok_and_unmigrated():
 def test_events_are_saved_retried_and_restored_after_restart():
     fake = FakeSupabase()
     store = _store(fake)
-    s = SessionManager("vyoma-default").default
+    s = SessionManager("orbis-default").default
     s.log("PREDICTION_GENERATED", "event 294")
     fake.fail_next = True  # first save fails: the batch is kept and retried
 
@@ -56,7 +56,7 @@ def test_events_are_saved_retried_and_restored_after_restart():
     asyncio.run(run(0.1))
     assert [r["event_type"] for r in fake.rows][-1] == "PREDICTION_GENERATED" and s._persist == []
 
-    s2 = SessionManager("vyoma-default").default  # a fresh server
+    s2 = SessionManager("orbis-default").default  # a fresh server
     asyncio.run(restore(store, [s2]))
     n_old = len(fake.rows)
     assert [e["kind"] for e in s2.events[:n_old]] == [r["event_type"] for r in fake.rows] and all(e["restored"] for e in s2.events[:n_old])

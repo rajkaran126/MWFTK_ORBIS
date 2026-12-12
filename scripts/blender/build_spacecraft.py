@@ -1,4 +1,4 @@
-"""Procedurally build VYOMA's spacecraft models in Blender and export them as GLB.
+"""Procedurally build ORBIS's spacecraft models in Blender and export them as GLB.
 
 Original work generated entirely by this script (no third-party meshes or textures).
 
@@ -7,7 +7,7 @@ Run (Blender 4.x):
         --out frontend/public/assets/models [--previews assets/satellite_models/previews]
 
 Outputs
-    vyoma-primary.glb          primary spacecraft v2 (aluminium bus, gold MLI bands, camera, large HGA, bright arrays)
+    orbis-primary.glb          primary spacecraft v2 (aluminium bus, gold MLI bands, camera, large HGA, bright arrays)
     secondary-rocket-body.glb  secondary object: spent upper stage (cylindrical, engine bell)
 
 Conventions (documented for the simulator):
@@ -281,7 +281,7 @@ def build_primary():
     grille = material("vent_grille", (1, 1, 1), metallic=0.6, roughness=0.4, base_tex=grille_texture())
     nozzle = material("nozzle_silver", (0.80, 0.80, 0.82), metallic=1.0, roughness=0.2)
 
-    R = root("VYOMA_PRIMARY", {"vyoma_role": "primary", "units": "m", "forward": "+X",
+    R = root("ORBIS_PRIMARY", {"orbis_role": "primary", "units": "m", "forward": "+X",
                                "source": "scripts/blender/build_spacecraft.py (v2)"})
     W, D, H = 1.5, 1.5, 1.7  # bus x, y, z (m)
 
@@ -396,7 +396,7 @@ def build_secondary():
     silver = material("rb_aluminium", (0.7, 0.71, 0.72), metallic=1.0, roughness=0.38)
     soot = material("rb_soot", (0.12, 0.1, 0.09), metallic=0.6, roughness=0.65)
 
-    R = root("VYOMA_SECONDARY", {"vyoma_role": "secondary", "object_class": "rocket_body", "units": "m",
+    R = root("ORBIS_SECONDARY", {"orbis_role": "secondary", "object_class": "rocket_body", "units": "m",
                                  "forward": "+X", "source": "scripts/blender/build_spacecraft.py"})
     # Spent upper stage: ~2.4 m diameter, ~6 m long, axis along X
     cyl("tank_body", 1.2, 4.6, (0, 0, 0), white, R, rot=RY, verts=64)
@@ -428,7 +428,7 @@ def export(r, filename):
     path = OUT / filename
     bpy.ops.export_scene.gltf(filepath=str(path), export_format="GLB", use_selection=True,
                               export_apply=True, export_extras=True, export_yup=True)
-    print(f"[vyoma] exported {path} ({path.stat().st_size / 1024:.0f} KiB)")
+    print(f"[orbis] exported {path} ({path.stat().st_size / 1024:.0f} KiB)")
 
 
 def preview(r, filename, dist, hero=False):
@@ -555,11 +555,11 @@ def preview(r, filename, dist, hero=False):
     scene.camera = cam
     scene.render.filepath = str(Path(PREVIEWS).resolve() / filename)
     bpy.ops.render.render(write_still=True)
-    print(f"[vyoma] preview {scene.render.filepath}")
+    print(f"[orbis] preview {scene.render.filepath}")
 
 
 ONLY = arg("--only")  # "primary" | "secondary" | None (both)
-for key, build, glb, png, dist in (("primary", build_primary, "vyoma-primary.glb", "vyoma-primary.png", 11),
+for key, build, glb, png, dist in (("primary", build_primary, "orbis-primary.glb", "orbis-primary.png", 11),
                                    ("secondary", build_secondary, "secondary-rocket-body.glb", "secondary-rocket-body.png", 15)):
     if ONLY and ONLY != key:
         continue
@@ -569,4 +569,4 @@ for key, build, glb, png, dist in (("primary", build_primary, "vyoma-primary.glb
     if PREVIEWS:
         Path(PREVIEWS).mkdir(parents=True, exist_ok=True)
         preview(r, png, dist, hero=(key == "primary"))
-print("[vyoma] done")
+print("[orbis] done")

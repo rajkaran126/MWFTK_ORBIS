@@ -8,7 +8,7 @@ from app.digital_twin.twin import fingerprint
 from app.schemas.mission import Command
 from app.sessions.manager import MissionSession
 
-TOKEN = get_settings().vyoma_operator_token
+TOKEN = get_settings().orbis_operator_token
 GOOD = {"manoeuvre_time_s": 120.0, "delta_v_rtn_m_s": [0.0, 0.6, 0.0]}
 
 

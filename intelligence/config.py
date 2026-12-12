@@ -1,4 +1,4 @@
-"""Shared configuration for the VYOMA CDM intelligence pipeline."""
+"""Shared configuration for the ORBIS CDM intelligence pipeline."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]

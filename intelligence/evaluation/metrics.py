@@ -67,7 +67,7 @@ def expected_calibration_error(y, p, bins=10) -> float:
 def esa_score(y_true_log, y_pred_log, threshold=-6.0, floor=-6.001) -> dict:
     """Official ESA Kelvins Collision Avoidance Challenge metric: L = MSE_HR / F2 (lower is better).
     F2 classifies true and predicted final log10 risk at >= -6; MSE_HR is the mean squared error over events whose
-    TRUE final risk is high, with predictions clipped at the -6.001 floor. Computed here on VYOMA's held-out split
+    TRUE final risk is high, with predictions clipped at the -6.001 floor. Computed here on ORBIS's held-out split
     (the challenge's own test set is not public), so values are NOT comparable to the leaderboard."""
     yt, yp = np.asarray(y_true_log, dtype=float), np.maximum(np.asarray(y_pred_log, dtype=float), floor)
     t, pr = yt >= threshold, yp >= threshold

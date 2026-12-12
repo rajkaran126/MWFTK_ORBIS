@@ -8,7 +8,7 @@ const json = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.
 
 describe("LLUVIA panel", () => {
   it("shows an explicit unavailable state when the server has no Gemini key", async () => {
-    vi.stubGlobal("fetch", vi.fn(() => json({ agent: "LLUVIA", available: false, model: null, reason: "VYOMA_GEMINI_API_KEY is not set on the server" })));
+    vi.stubGlobal("fetch", vi.fn(() => json({ agent: "LLUVIA", available: false, model: null, reason: "ORBIS_GEMINI_API_KEY is not set on the server" })));
     render(<LluviaPanel />);
     fireEvent.click(screen.getByRole("button", { name: "LLUVIA assistant" }));
     await waitFor(() => expect(screen.getByText(/LLUVIA is unavailable/)).toBeTruthy());
@@ -16,7 +16,7 @@ describe("LLUVIA panel", () => {
   });
 
   it("sends the question with the device token and shows the reply with its tool trace", async () => {
-    localStorage.setItem("vyoma.device.ground_station", "dev-1");
+    localStorage.setItem("orbis.device.ground_station", "dev-1");
     const f = vi.fn((url: string, init?: RequestInit) => url.endsWith("/status")
       ? json({ agent: "LLUVIA", available: true, model: "gemini-test", reason: null })
       : json({ reply: "COSMOS 1975 is 15.27 km from HST at TCA.", trace: [{ tool: "get_closest_approach", ok: true }], model: "gemini-test", _h: init?.headers }));

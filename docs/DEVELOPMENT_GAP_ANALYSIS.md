@@ -47,5 +47,5 @@ These were essential or recommended algorithms that were missing. They are now i
 
 ## 4. Brief requirements that conflict with the current system (need a decision)
 
-- **"No offline database fallback":** VYOMA currently runs without a database, and all mission state lives in the authoritative server. Making Supabase mandatory requires the credentials above.
+- **"No offline database fallback":** ORBIS currently runs without a database, and all mission state lives in the authoritative server. Making Supabase mandatory requires the credentials above.
 - **"No offline application mode":** the earlier deployment guide documents offline LAN operation. Under the new brief this becomes "LAN without internet = live monitoring and LLM unavailable, reported explicitly", which is what the code already does.

@@ -106,4 +106,4 @@ async def spacetrack_cdm():
             "fetched_utc_epoch": d["fetched_utc_epoch"], "age_s": d["age_s"], "stale": d["stale"], "count": len(d["rows"]),
             "events": (ev := group_events(d["rows"])), "debris": analyse(ev), "cdms": d["rows"],
             "notes": {"min_rng": "MIN_RNG as published; unit taken as metres (inferred from the values, not from Space-Track documentation)",
-                      "pc": "PC as published by Space-Track (collision probability), not a VYOMA model output"}}
+                      "pc": "PC as published by Space-Track (collision probability), not a ORBIS model output"}}

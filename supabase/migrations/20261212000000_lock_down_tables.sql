@@ -1,4 +1,4 @@
--- VYOMA: lock every table to the server. Row Level Security with no policies means the public "anon"/"publishable"
+-- ORBIS: lock every table to the server. Row Level Security with no policies means the public "anon"/"publishable"
 -- key can read or write nothing; the server's secret key (SUPABASE_SERVICE_ROLE_KEY) bypasses RLS.
 -- Run after 20261210000000_initial_schema.sql.
 alter table mission_sessions     enable row level security;

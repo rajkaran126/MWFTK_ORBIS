@@ -66,7 +66,7 @@ export function CurrentCdm() {
         <header className="panel-head"><h1>Current conjunctions</h1><span className="tag">SPACE-TRACK.ORG · PUBLIC CDMs · REAL, CURRENT</span></header>
         <p className="muted small">{d.count} public CDMs created in the last {d.query_days} days, grouped into {d.events.length} conjunction events
           ({d.events.filter((x) => x.involves_debris).length} involve debris). Fetched {Math.round(d.age_s / 60)} min ago{d.stale ? " — STALE: the last fetch failed" : ""}.
-          Pc and miss distance are Space-Track's published values, not VYOMA model outputs; these messages carry no covariance, so they are shown, not fed to the Kelvins-trained models.</p>
+          Pc and miss distance are Space-Track's published values, not ORBIS model outputs; these messages carry no covariance, so they are shown, not fed to the Kelvins-trained models.</p>
         <label className="small"><input type="checkbox" checked={debrisOnly} onChange={(x) => { setDebrisOnly(x.target.checked); setSel(0); }} /> Debris conjunctions only</label>
       </section>
       {d.debris && <DebrisWatch d={d.debris} />}

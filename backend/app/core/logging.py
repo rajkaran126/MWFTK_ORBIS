@@ -30,4 +30,4 @@ def configure_logging(level: str = "INFO") -> None:
 
 
 def get_logger(name: str) -> logging.Logger:
-    return logging.getLogger(f"vyoma.{name}")
+    return logging.getLogger(f"orbis.{name}")

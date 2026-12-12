@@ -7,9 +7,9 @@ from functools import lru_cache
 from app.core.config import REPO_ROOT
 
 GUIDE = REPO_ROOT / "docs" / "USER_GUIDE.md"
-_START = ("What VYOMA is", "Getting started (step by step)")
+_START = ("What ORBIS is", "Getting started (step by step)")
 _STOP = {"the", "a", "an", "to", "of", "and", "or", "in", "on", "is", "it", "how", "do", "i", "what", "does", "for", "my",
-         "me", "can", "you", "this", "that", "with", "use", "where", "why", "page", "website", "vyoma", "explain", "about"}
+         "me", "can", "you", "this", "that", "with", "use", "where", "why", "page", "website", "orbis", "explain", "about"}
 
 
 @lru_cache(maxsize=1)

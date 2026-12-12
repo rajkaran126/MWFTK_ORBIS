@@ -1,4 +1,4 @@
-// LLUVIA: VYOMA's assistant on the Ground Station (Gemini function calling, run on the server; the key never
+// LLUVIA: ORBIS's assistant on the Ground Station (Gemini function calling, run on the server; the key never
 // reaches the browser). Shows which tools produced the answer. LLUVIA cannot authorise or execute manoeuvres.
 import { useEffect, useRef, useState } from "react";
 import { deviceKey } from "../providers/MissionProvider";
@@ -107,11 +107,11 @@ export function LluviaPanel() {
             <div ref={end} />
           </div>
           <form onSubmit={(e) => { e.preventDefault(); void ask(input); }}>
-            <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={status?.available ? "Ask anything about VYOMA, satellites or debris…" : "unavailable"}
+            <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={status?.available ? "Ask anything about ORBIS, satellites or debris…" : "unavailable"}
               disabled={!status?.available || busy} maxLength={2000} />
             <button disabled={!status?.available || busy || !input.trim() || msgs.some((m) => m.typing)}>Send</button>
           </form>
-          <p className="lluvia-foot">Numbers come from VYOMA's tools (shown under each answer). No collision probability without covariance.
+          <p className="lluvia-foot">Numbers come from ORBIS's tools (shown under each answer). No collision probability without covariance.
             LLUVIA cannot authorise or execute manoeuvres.</p>
         </aside>
       )}

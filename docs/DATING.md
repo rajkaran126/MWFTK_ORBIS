@@ -2,7 +2,7 @@
 
 SW-5 asks for a **time-respecting split**. The ESA Kelvins Collision Avoidance Challenge data is anonymised: each CDM
 has `time_to_tca` (days before closest approach) but no calendar date, and `event_id` is shuffled. This document
-describes how VYOMA recovers an **approximate** closest-approach (TCA) date for each event, how reliable it is, and how
+describes how ORBIS recovers an **approximate** closest-approach (TCA) date for each event, how reliable it is, and how
 the date is used. Code: `intelligence/preprocessing/dating.py`; tests: `tests/intelligence/test_leakage.py`.
 
 ## 1. Idea

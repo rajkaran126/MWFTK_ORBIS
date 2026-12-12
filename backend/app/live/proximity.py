@@ -5,7 +5,7 @@
                         hours: vectorised SGP4 on a time grid, KD-tree-free per-step distance (n x T), local minima
                         refined with bounded Brent on SGP4. Public GP data has no covariance: NO Pc, NO CDM is produced.
     passes(...)         next passes over a ground observer: elevation scan + bisection of rise/set, peak refined by
-                        golden-section search; sunlit flag from VYOMA's Sun model and a cylindrical Earth shadow.
+                        golden-section search; sunlit flag from ORBIS's Sun model and a cylindrical Earth shadow.
                         Pattern inspired by God's Eye View `src/data/satellitePass.js` (MIT, pinned c4c9ecc3).
     ground_track(...)   sub-satellite latitude/longitude over one orbit (for the Earth-fixed ground track).
 Accuracy is that of SGP4 from published elements (≈1 km at epoch, growing ~1-3 km/day in LEO).

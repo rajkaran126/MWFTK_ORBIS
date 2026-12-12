@@ -1,4 +1,4 @@
-# VYOMA algorithm audit (continuation brief §6, §8)
+# ORBIS algorithm audit (continuation brief §6, §8)
 
 The status vocabulary and the before/after table are in [ALGORITHM_IMPLEMENTATION_MATRIX.md](ALGORITHM_IMPLEMENTATION_MATRIX.md). This file gives, for each algorithm that is actually used, its purpose, mathematics, integration path, evidence (tests) and measured performance.
 

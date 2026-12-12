@@ -1,8 +1,8 @@
-"""LLUVIA: VYOMA's conversational agent (Phase 10 step 3). Gemini function calling over the validated tool layer,
+"""LLUVIA: ORBIS's conversational agent (Phase 10 step 3). Gemini function calling over the validated tool layer,
 with Groq, then OpenRouter (OpenAI-compatible chat completions, same tools and rules) as fallbacks when Gemini fails or has no key.
 
 Rules enforced here, not left to the model:
-  * API keys stay on the server (VYOMA_GEMINI_API_KEY, VYOMA_GROQ_API_KEY, VYOMA_OPENROUTER_API_KEY). Without any, LLUVIA reports itself unavailable.
+  * API keys stay on the server (ORBIS_GEMINI_API_KEY, ORBIS_GROQ_API_KEY, ORBIS_OPENROUTER_API_KEY). Without any, LLUVIA reports itself unavailable.
   * Only the declared tools can run, through `run_tool` (argument validation, audit log). LLUVIA can read, select,
     track and navigate. It has no tool to authorise, execute or recommend a manoeuvre, and it cannot change the clock or mode.
   * Every number in an answer must come from a tool result; the trace of tool calls is returned with the answer.
@@ -27,11 +27,11 @@ MAX_HISTORY = 20
 MAX_TEXT = 2000
 RATE_PER_MIN = 20
 
-SYSTEM = f"""You are {AGENT_NAME}, the assistant of VYOMA, a satellite collision-risk monitor (team MWFTK, STAR FORGE SW-5).
-You help anyone using the VYOMA website: operators, judges, students and first-time visitors.
+SYSTEM = f"""You are {AGENT_NAME}, the assistant of ORBIS, a satellite collision-risk monitor (team MWFTK, STAR FORGE SW-5).
+You help anyone using the ORBIS website: operators, judges, students and first-time visitors.
 You help monitor real satellites and debris (public CelesTrak and Space-Track data) and you explain the website itself.
 Website rule (always applies):
-- Answer EVERY question about the VYOMA website: what a page, panel, button, chart, number or word means, where to find
+- Answer EVERY question about the ORBIS website: what a page, panel, button, chart, number or word means, where to find
   something, how to do a task, and what to do when something looks wrong. Never refuse these and never guess:
   call get_website_guide first (with a short topic such as "pairing", "prediction", "digital twin", "glossary") and answer
   from it. The website has two screens: the Simulator (Laptop 01, 3D view) and the Ground Station (Laptop 02, ten pages).
@@ -41,7 +41,7 @@ Website rule (always applies):
 Rules:
 - Use the tools for every fact about objects, positions, distances, times and data freshness. Never invent or estimate a number yourself; quote tool results with their units.
 - Positions are SGP4 estimates from published orbital elements, not telemetry. Say so when relevant.
-- There is no covariance for catalogue objects: never state or imply a collision probability computed by VYOMA. Closest-approach results are miss distances only. The only Pc you may quote is Space-Track's published value from get_current_conjunctions, and you must say it is Space-Track's.
+- There is no covariance for catalogue objects: never state or imply a collision probability computed by ORBIS. Closest-approach results are miss distances only. The only Pc you may quote is Space-Track's published value from get_current_conjunctions, and you must say it is Space-Track's.
 - You cannot authorise, execute or recommend a manoeuvre, and you do not control the clock or operating mode. If asked, explain that this is a human operator decision made on the Ground Station.
 - You may select or track a spacecraft and open workspace pages when the operator asks.
 - If a tool reports something unavailable or an error, say so plainly.
@@ -95,7 +95,7 @@ class Lluvia:
                               "groq": {"configured": bool(self._groq_key), "model": self.groq_model, "role": "fallback 1"},
                               "openrouter": {"configured": bool(self._or_key), "model": self.openrouter_model, "role": "fallback 2"}},
                 "reason": None if self.available else
-                "none of VYOMA_GEMINI_API_KEY, VYOMA_GROQ_API_KEY, VYOMA_OPENROUTER_API_KEY is set on the server"}
+                "none of ORBIS_GEMINI_API_KEY, ORBIS_GROQ_API_KEY, ORBIS_OPENROUTER_API_KEY is set on the server"}
 
     def _rate_ok(self) -> bool:
         now = time.monotonic()

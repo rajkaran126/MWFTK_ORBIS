@@ -8,7 +8,7 @@ import { STATES } from "../pages/Home/experience";
 class FakeWS { readyState = 0; send() {} close() {} }
 (globalThis as any).WebSocket = FakeWS;
 afterEach(cleanup);
-beforeEach(() => sessionStorage.setItem("vyoma.introSeen", "1"));
+beforeEach(() => sessionStorage.setItem("orbis.introSeen", "1"));
 
 function Where() { return <output data-testid="path">{useLocation().pathname}</output>; }
 const mount = () => render(<MemoryRouter><MissionProvider><App /><Where /></MissionProvider></MemoryRouter>);
@@ -46,8 +46,8 @@ describe("homepage (Mars = Simulation, Earth = Workspace)", () => {
 
   it("cleans up body classes when leaving the homepage", async () => {
     mount();
-    expect(document.body.classList.contains("vyoma-home")).toBe(true);
+    expect(document.body.classList.contains("orbis-home")).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Enter Simulation" }));
-    await waitFor(() => expect(document.body.classList.contains("vyoma-home")).toBe(false), { timeout: 2500 });
+    await waitFor(() => expect(document.body.classList.contains("orbis-home")).toBe(false), { timeout: 2500 });
   });
 });

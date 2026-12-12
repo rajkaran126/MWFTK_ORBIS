@@ -22,16 +22,16 @@ describe("ground station", () => {
 
   it("top bar reports genuine connection state", () => {
     at("/ground-station");
-    expect(screen.getByText("VYOMA Ground Station")).toBeTruthy();
+    expect(screen.getByText("ORBIS Ground Station")).toBeTruthy();
     expect(screen.getAllByText("connecting").length).toBeGreaterThan(0);
   });
 
   it("sidebar collapses and remembers it", () => {
-    localStorage.removeItem("vyoma.gsNav");
+    localStorage.removeItem("orbis.gsNav");
     at("/ground-station");
     fireEvent.click(screen.getByLabelText("Collapse navigation"));
     expect(document.querySelector(".gs")?.classList.contains("is-collapsed")).toBe(true);
-    expect(localStorage.getItem("vyoma.gsNav")).toBe("collapsed");
+    expect(localStorage.getItem("orbis.gsNav")).toBe("collapsed");
   });
 
   it("event logs render and the synthetic clock controls are gone", () => {

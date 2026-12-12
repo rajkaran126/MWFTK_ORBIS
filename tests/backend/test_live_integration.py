@@ -65,7 +65,7 @@ def test_sgp4_reference_case_and_omm_tle_equivalence():
     assert math.dist(ra[0], rb[0]) < 1e-3  # same elements, either format: < 1 m
 
 
-def test_vectorised_frame_matches_existing_vyoma_sgp4_module():
+def test_vectorised_frame_matches_existing_orbis_sgp4_module():
     tle = parse_tle_text(f"{L1}\n{L2}\n", "test")[0]
     t = tle.epoch_utc + timedelta(days=1, minutes=13)
     _, r, v, ok = Propagator([tle]).states(t)
@@ -237,9 +237,9 @@ def test_two_clients_share_live_states_and_actions_need_token(tmp_path):
             s.live_monitor = m
         assert c.post("/api/agent/tools/select_spacecraft", json={"arguments": {"norad_id": 25544}}).status_code == 403
         assert c.post("/api/agent/tools/get_catalogue", json={"arguments": {"query": "starlink"}}).json()["result"]["count"] == 1
-        sim, gs = c.websocket_connect("/ws/mission/vyoma-default?role=simulator"), c.websocket_connect("/ws/mission/vyoma-default?role=ground_station")
+        sim, gs = c.websocket_connect("/ws/mission/orbis-default?role=simulator"), c.websocket_connect("/ws/mission/orbis-default?role=ground_station")
         sim.__enter__(); gs.__enter__()
-        gs.send_json({"type": "SET_OPERATING_MODE", "command_id": uuid.uuid4().hex, "session_id": "vyoma-default",
+        gs.send_json({"type": "SET_OPERATING_MODE", "command_id": uuid.uuid4().hex, "session_id": "orbis-default",
                       "payload": {"mode": "live_monitoring"}})
 
         def first(ws, kind):
@@ -255,7 +255,7 @@ def test_two_clients_share_live_states_and_actions_need_token(tmp_path):
         assert a["seq"] == b["seq"] and a["payload"] == b["payload"]
         assert a["payload"]["catalogue_version"] == m.version and a["payload"]["provenance"] == "propagated_estimate"
         r = c.post("/api/agent/tools/track_spacecraft_camera", json={"arguments": {"norad_id": 25544}},
-                   headers={"X-Operator-Token": get_settings().vyoma_operator_token})
+                   headers={"X-Operator-Token": get_settings().orbis_operator_token})
         assert r.status_code == 200
         assert first(sim, "LIVE_SELECTED")["payload"]["selected"] == 25544
         assert first(sim, "CAMERA_REQUESTED")["payload"]["mode"] == "follow"

@@ -2,7 +2,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
-const backend = process.env.VYOMA_BACKEND ?? "http://127.0.0.1:8000";
+const backend = process.env.ORBIS_BACKEND ?? "http://127.0.0.1:8000";
 
 // Same-origin: the browser only ever talks to :3000; Vite proxies API + WS to FastAPI.
 export default defineConfig({

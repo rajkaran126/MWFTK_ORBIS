@@ -48,7 +48,7 @@ async def fetch_cdm_public(path: Path = CACHE) -> dict:
         raise SpaceTrackError("Space-Track is not configured: set SPACETRACK_IDENTITY and SPACETRACK_PASSWORD in .env")
     q = f"/basicspacedata/query/class/cdm_public/CREATED/%3Enow-{int(st.spacetrack_cdm_days)}/orderby/CREATED%20desc/format/json"
     try:
-        async with httpx.AsyncClient(base_url=BASE, timeout=60, headers={"User-Agent": "vyoma-research-client"}) as c:
+        async with httpx.AsyncClient(base_url=BASE, timeout=60, headers={"User-Agent": "orbis-research-client"}) as c:
             r = await c.post("/ajaxauth/login", data={"identity": st.spacetrack_identity, "password": st.spacetrack_password})
             if r.status_code != 200 or "Failed" in r.text:
                 raise SpaceTrackError("Space-Track login failed (check the credentials in .env)")
@@ -85,7 +85,7 @@ async def fetch_gp(norad_ids: list[int], path: Path = GP_CACHE) -> list[dict]:
         return cached["rows"] if cached else []
     q = f"/basicspacedata/query/class/gp/NORAD_CAT_ID/{','.join(map(str, ids))}/format/json"
     try:
-        async with httpx.AsyncClient(base_url=BASE, timeout=60, headers={"User-Agent": "vyoma-research-client"}) as c:
+        async with httpx.AsyncClient(base_url=BASE, timeout=60, headers={"User-Agent": "orbis-research-client"}) as c:
             r = await c.post("/ajaxauth/login", data={"identity": st.spacetrack_identity, "password": st.spacetrack_password})
             if r.status_code != 200 or "Failed" in r.text:
                 raise SpaceTrackError("Space-Track login failed (check the credentials in .env)")

@@ -53,7 +53,7 @@ export function LiveMonitoring() {
           <button className="btn" disabled={live?.loading} onClick={() => act("LIVE_REFRESH")}>{live?.loading ? "Refreshing…" : "Refresh catalogue"}</button>
         </div>
         {msg && <p className="warn-text">{msg}</p>}
-        <p className="muted small">Live mode shows published orbital elements and positions VYOMA estimates from them with SGP4 on the UTC clock — the same samples on both laptops.
+        <p className="muted small">Live mode shows published orbital elements and positions ORBIS estimates from them with SGP4 on the UTC clock — the same samples on both laptops.
           Hypothetical what-if manoeuvres are kept separate from live state. No collision probability or CDM is derived from this catalogue.</p>
       </section>
 
@@ -146,7 +146,7 @@ function IssPanel() {
     <div className="iss-tel">
       <h3>ISS public telemetry <span className="tag">PUBLIC TELEMETRY · NASA ISSLIVE</span></h3>
       {!t ? <p className="muted small">No state received yet.</p>
-        : t.status === "disabled" ? <p className="muted small">Not enabled. NASA's ISSLive feed publishes no terms of use, so VYOMA connects only when the operator sets VYOMA_ISS_TELEMETRY_ENABLED=1. The ISS model then uses a nominal pose.</p>
+        : t.status === "disabled" ? <p className="muted small">Not enabled. NASA's ISSLive feed publishes no terms of use, so ORBIS connects only when the operator sets ORBIS_ISS_TELEMETRY_ENABLED=1. The ISS model then uses a nominal pose.</p>
         : (
           <>
             <p className="small">Status: <b>{t.status}</b>{t.signal_age_s != null ? ` · station clock ${t.signal_age_s.toFixed(0)} s ago` : ""} · {t.detail}</p>

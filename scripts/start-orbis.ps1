@@ -1,6 +1,6 @@
-# Start VYOMA on the host laptop (Laptop 1).
-#   .\scripts\start-vyoma.ps1          -> dev mode: FastAPI :8000 + Vite :3000 (proxy)
-#   .\scripts\start-vyoma.ps1 -Prod    -> builds frontend, FastAPI serves everything on :3000  (RECOMMENDED for the
+# Start ORBIS on the host laptop (Laptop 1).
+#   .\scripts\start-orbis.ps1          -> dev mode: FastAPI :8000 + Vite :3000 (proxy)
+#   .\scripts\start-orbis.ps1 -Prod    -> builds frontend, FastAPI serves everything on :3000  (RECOMMENDED for the
 #                                         two-laptop demo: one process, real client IPs reach the private-network guard)
 #   -Online         also check CelesTrak reachability and clock skew in preflight
 #   -SkipPreflight  start even if preflight reports a failure (not recommended)
@@ -18,13 +18,13 @@ $ip = (Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -and $_.Net
 if (-not $ip) { $ip = "localhost"; Write-Warning "No LAN adapter with a default gateway found - other laptops cannot connect." }
 $profile = (Get-NetConnectionProfile -ErrorAction SilentlyContinue | Select-Object -First 1).NetworkCategory
 if ($profile -and $profile -ne 'Private') { Write-Warning "Network profile is '$profile'. Set it to Private, or the firewall may block Laptop 2." }
-if (-not (Get-NetFirewallRule -DisplayName "VYOMA 3000" -ErrorAction SilentlyContinue)) {
+if (-not (Get-NetFirewallRule -DisplayName "ORBIS 3000" -ErrorAction SilentlyContinue)) {
     Write-Host "Firewall: allow Laptop 2 once (admin PowerShell):"
-    Write-Host '  New-NetFirewallRule -DisplayName "VYOMA 3000" -Direction Inbound -Protocol TCP -LocalPort 3000 -Profile Private -Action Allow'
+    Write-Host '  New-NetFirewallRule -DisplayName "ORBIS 3000" -Direction Inbound -Protocol TCP -LocalPort 3000 -Profile Private -Action Allow'
 }
 $envFile = Join-Path $Root ".env"
-if (-not (Test-Path $envFile) -or -not (Select-String -Path $envFile -Pattern '^VYOMA_OPERATOR_TOKEN=(?!change-me\s*$).+' -Quiet)) {
-    Write-Warning "Operator token is the default 'change-me'. Set VYOMA_OPERATOR_TOKEN in .env before a public demo."
+if (-not (Test-Path $envFile) -or -not (Select-String -Path $envFile -Pattern '^ORBIS_OPERATOR_TOKEN=(?!change-me\s*$).+' -Quiet)) {
+    Write-Warning "Operator token is the default 'change-me'. Set ORBIS_OPERATOR_TOKEN in .env before a public demo."
 }
 
 if ($Prod) { Push-Location frontend; npm run build; Pop-Location }
@@ -38,8 +38,8 @@ if ($LASTEXITCODE -ne 0 -and -not $SkipPreflight) { Write-Error "Preflight faile
 
 if ($Prod) {
     $port = 3000
-    $env:VYOMA_CORS_ORIGINS = "http://${ip}:3000"
-    Write-Host "`nVYOMA  http://${ip}:$port/   simulator: /simulator   ground station: /ground-station`n"
+    $env:ORBIS_CORS_ORIGINS = "http://${ip}:3000"
+    Write-Host "`nORBIS  http://${ip}:$port/   simulator: /simulator   ground station: /ground-station`n"
     .\.venv\Scripts\python -m uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port $port
 } else {
     $api = Start-Process -PassThru -NoNewWindow .\.venv\Scripts\python -ArgumentList "-m","uvicorn","app.main:app","--app-dir","backend","--host","127.0.0.1","--port","8000"

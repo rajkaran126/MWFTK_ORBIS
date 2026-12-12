@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start VYOMA on the host. ./scripts/start-vyoma.sh [--prod]
+# Start ORBIS on the host. ./scripts/start-orbis.sh [--prod]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PY=.venv/bin/python; [ -x "$PY" ] || PY=.venv/Scripts/python
@@ -8,7 +8,7 @@ PY=.venv/bin/python; [ -x "$PY" ] || PY=.venv/Scripts/python
 IP=$(hostname -I 2>/dev/null | awk '{print $1}'); IP=${IP:-localhost}
 if [ "${1:-}" = "--prod" ]; then
   (cd frontend && npm run build)
-  echo "VYOMA http://$IP:3000/"
+  echo "ORBIS http://$IP:3000/"
   exec $PY -m uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 3000
 fi
 $PY -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000 & API=$!

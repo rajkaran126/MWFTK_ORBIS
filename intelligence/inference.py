@@ -140,7 +140,7 @@ class Engine:
                 lo, med, hi = UQ.interval(q, u["conformal_q"], fl)
                 uncertainty = {"lower_log10": float(lo[0]), "median_log10": float(med[0]), "upper_log10": float(hi[0]),
                                "nominal_coverage": UQ.NOMINAL, "measured_test_coverage": u["test_conformal"]["coverage"],
-                               "method": u["method"], "model_version": f"vyoma-q-h{horizon:g}",
+                               "method": u["method"], "model_version": f"orbis-q-h{horizon:g}",
                                "note": "Statistical interval for the FINAL REPORTED log10 risk (unclipped; -30 = reported risk 0). "
                                        "It is not a physical collision probability."}
             scan = xray(hz.gru, seq)
@@ -237,9 +237,9 @@ class Engine:
             "n_eligible_cdms": int(len(elig)), "n_total_cdms": int(len(g)),
             "eligible_time_to_tca": elig["time_to_tca"].round(4).tolist(), "eligible_risk": elig["risk"].round(4).tolist(),
             "models": models, "selected_model": sel, "regression_model": reg_m,
-            "model_version": f"vyoma-{sel.lower()}" + (f"+{reg_m.lower()}" if reg_m != sel else "") + f"-h{horizon:g}",
+            "model_version": f"orbis-{sel.lower()}" + (f"+{reg_m.lower()}" if reg_m != sel else "") + f"-h{horizon:g}",
             "dataset_version": self.registry["dataset_version"], "explanation": explain,
-            "xray": {**scan, "model": f"vyoma-b2-h{horizon:g} (GRU)"},
+            "xray": {**scan, "model": f"orbis-b2-h{horizon:g} (GRU)"},
             "retrospective": {"final_reported_log10_risk": float(r.final_risk), "final_cdm_time_to_tca": float(r.final_ttca),
                               "dangerous": bool(r.high_risk), "note": "Reference only — never an input to the models."},
             "representation": {"risk": "log10 collision probability", "regression_floor": C.REG_FLOOR,

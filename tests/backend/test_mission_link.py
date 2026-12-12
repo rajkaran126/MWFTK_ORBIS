@@ -80,7 +80,7 @@ def test_websocket_requires_pairing_when_enabled():
         lk = app.state.link
         lk.required, lk._operator_token = True, TOKEN
         try:
-            with c.websocket_connect("/ws/mission/vyoma-default?role=simulator") as ws:
+            with c.websocket_connect("/ws/mission/orbis-default?role=simulator") as ws:
                 m = ws.receive_json()
                 assert m["type"] == "LINK_REFUSED" and m["payload"]["code"] == 4401
             r = c.post("/api/link/claim", json={"operator_token": TOKEN})
@@ -88,7 +88,7 @@ def test_websocket_requires_pairing_when_enabled():
             code = c.post("/api/link/code", json={"device_token": gs}).json()["code"]
             sim = c.post("/api/link/pair", json={"code": code}).json()["device_token"]
             assert c.post("/api/link/pair", json={"code": code}).status_code == 403
-            with c.websocket_connect("/ws/mission/vyoma-default?role=simulator", subprotocols=["vyoma", f"device.{sim}"]) as ws:
+            with c.websocket_connect("/ws/mission/orbis-default?role=simulator", subprotocols=["orbis", f"device.{sim}"]) as ws:
                 snap = ws.receive_json()
                 assert snap["type"] == "SESSION_SNAPSHOT" and snap["payload"]["link"]["roles"]["simulator"]["online"]
                 ws.send_json({"type": "ACK", "revision": snap["revision"]})

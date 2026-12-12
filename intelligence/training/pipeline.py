@@ -258,7 +258,7 @@ def main(horizons=C.HORIZONS_DAYS, log=print):
         meta = run_horizon(df, ev, split, H, out_dir, dates.tca_date, log=log)
         registry["horizons"][f"{H:g}"] = {
             "path": f"h{H:g}", "selected_model": meta["selected_model"], "regression_model": meta["regression_model"],
-            "models": {n: {"model_id": f"vyoma-{n.lower()}-h{H:g}", "test_pr_auc": meta["results"][n]["test"]["classification"]["pr_auc"],
+            "models": {n: {"model_id": f"orbis-{n.lower()}-h{H:g}", "test_pr_auc": meta["results"][n]["test"]["classification"]["pr_auc"],
                            "val_pr_auc": meta["results"][n]["val"]["classification"]["pr_auc"],
                            "test_mae": (meta["results"][n]["test"]["regression"] or {}).get("mae")} for n in meta["results"]},
         }

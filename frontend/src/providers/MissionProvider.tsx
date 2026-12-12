@@ -4,7 +4,7 @@ import type { DecisionState,
   ClientRole, CommandResult, CommandType, MissionState, ServerEvent, SessionSnapshot,
 } from "../types/mission";
 
-const DEFAULT_SESSION = "vyoma-default";
+const DEFAULT_SESSION = "orbis-default";
 const HEARTBEAT_MS = 2000;
 const STALE_MS = 2500; // no message for this long => state is stale
 const COMMAND_TIMEOUT_MS = 5000;
@@ -20,7 +20,7 @@ export function roleForPath(path: string): ClientRole {
 }
 
 /** Mission Link device token for this browser and role (issued by pairing; kept in localStorage). */
-export const deviceKey = (role: ClientRole) => `vyoma.device.${role}`;
+export const deviceKey = (role: ClientRole) => `orbis.device.${role}`;
 
 function wsUrl(role: ClientRole) {
   const proto = location.protocol === "https:" ? "wss" : "ws";
@@ -29,7 +29,7 @@ function wsUrl(role: ClientRole) {
 /** Device token sent as a WebSocket subprotocol (kept out of URLs and server access logs). */
 function wsProtocols(role: ClientRole): string[] {
   const dev = typeof localStorage !== "undefined" ? localStorage.getItem(deviceKey(role)) : null;
-  return dev && /^[0-9a-f-]{36}$/i.test(dev) ? ["vyoma", `device.${dev}`] : ["vyoma"];
+  return dev && /^[0-9a-f-]{36}$/i.test(dev) ? ["orbis", `device.${dev}`] : ["orbis"];
 }
 const LINK_TIMEOUT_MS = 6000; // Mission Link: no server traffic for 6 s => connection lost, reconnect
 

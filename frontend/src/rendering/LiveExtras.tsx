@@ -251,11 +251,11 @@ export function ClickSelect({ mission, root, positions }: {
         const base = cur.length ? cur : sel != null ? [sel] : [];
         const next = base.includes(nid) ? base.filter((x) => x !== nid) : [...base, nid].slice(-4);
         void send("LIVE_INSPECT", { norad_ids: next });
-        window.dispatchEvent(new CustomEvent("vyoma:camera", { detail: "conjunction" }));
+        window.dispatchEvent(new CustomEvent("orbis:camera", { detail: "conjunction" }));
       } else {
         // God's Eye View: clicking a satellite selects it, flies the camera to it and tracks it (Esc releases)
         void send("LIVE_SELECT", { norad_id: nid });
-        window.dispatchEvent(new CustomEvent("vyoma:camera", { detail: "global" }));
+        window.dispatchEvent(new CustomEvent("orbis:camera", { detail: "global" }));
         setTracking(true);
       }
     };

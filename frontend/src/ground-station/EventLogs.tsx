@@ -34,7 +34,7 @@ export function EventLogs() {
     try {
       const r = await fetch(`/api/reports/session?format=${format}`, { headers: { "X-Device-Token": localStorage.getItem(deviceKey("ground_station")) ?? "" } });
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail ?? `HTTP ${r.status}`);
-      const name = /filename="([^"]+)"/.exec(r.headers.get("content-disposition") ?? "")?.[1] ?? `vyoma-report.${format}`;
+      const name = /filename="([^"]+)"/.exec(r.headers.get("content-disposition") ?? "")?.[1] ?? `orbis-report.${format}`;
       const a = document.createElement("a");
       a.href = URL.createObjectURL(await r.blob());
       a.download = name;
@@ -48,7 +48,7 @@ export function EventLogs() {
     const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-    a.download = `vyoma-events-${session?.session_id ?? "session"}.csv`;
+    a.download = `orbis-events-${session?.session_id ?? "session"}.csv`;
     a.click();
     URL.revokeObjectURL(a.href);
   };

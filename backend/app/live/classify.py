@@ -2,7 +2,7 @@
 
 Ported to Python from God's Eye View `src/layers/satellites/classify.js` (pinned commit
 c4c9ecc3c5ad6a9338bcd416d03473fb12fa6e11). Simplified: the UCS purpose join and the amateur "classified" group
-are not used by VYOMA. Original work Copyright (c) 2026 Bilawal Sidhu, MIT License:
+are not used by ORBIS. Original work Copyright (c) 2026 Bilawal Sidhu, MIT License:
 
     Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
     documentation files (the "Software"), to deal in the Software without restriction, including without limitation

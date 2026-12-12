@@ -1,4 +1,4 @@
-/* LLUVIA uses the Ground Station palette: light panels, navy text, VYOMA purple and lavender (see global.css). */
+/* LLUVIA uses the Ground Station palette: light panels, navy text, ORBIS purple and lavender (see global.css). */
 .lluvia-fab { position: fixed; right: 18px; bottom: 18px; z-index: 900; padding: 11px 18px; border-radius: 999px; border: 1px solid var(--purple);
   background: var(--purple); color: #fff; font: 700 13px/1 system-ui, sans-serif; letter-spacing: .12em; cursor: pointer;
   box-shadow: 0 8px 24px rgba(121, 82, 204, .35); }

@@ -21,41 +21,41 @@ from app.api.link import router as link_router
 from app.api.reports import router as reports_router
 
 settings = get_settings()
-configure_logging(settings.vyoma_log_level)
+configure_logging(settings.orbis_log_level)
 log = get_logger("main")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    app.state.sessions = SessionManager(settings.vyoma_default_session_id)
+    app.state.sessions = SessionManager(settings.orbis_default_session_id)
     app.state.hub = Hub()
     from app.link.manager import MissionLink
-    op_token = settings.vyoma_operator_token
+    op_token = settings.orbis_operator_token
     if settings.operator_token_is_default:
         import secrets
         op_token = secrets.token_urlsafe(9)  # never accept the placeholder: a one-time token for this run
-        settings.vyoma_operator_token = op_token  # one token for every check (link, agent actions, manoeuvre approval)
-        print(f"\n  VYOMA Mission Link: operator token for this run = {op_token}\n  (set VYOMA_OPERATOR_TOKEN in .env to fix it)\n", flush=True)
-    app.state.link = MissionLink(op_token, settings.vyoma_link_required,
-                                 store=REPO_ROOT / settings.vyoma_link_store if settings.vyoma_link_store else None)
+        settings.orbis_operator_token = op_token  # one token for every check (link, agent actions, manoeuvre approval)
+        print(f"\n  ORBIS Mission Link: operator token for this run = {op_token}\n  (set ORBIS_OPERATOR_TOKEN in .env to fix it)\n", flush=True)
+    app.state.link = MissionLink(op_token, settings.orbis_link_required,
+                                 store=REPO_ROOT / settings.orbis_link_store if settings.orbis_link_store else None)
     from app.agent.lluvia import Lluvia
-    app.state.lluvia = Lluvia(settings.vyoma_gemini_api_key, settings.vyoma_gemini_model,
-                              groq_key=settings.vyoma_groq_api_key, groq_model=settings.vyoma_groq_model,
-                              openrouter_key=settings.vyoma_openrouter_api_key, openrouter_model=settings.vyoma_openrouter_model)
+    app.state.lluvia = Lluvia(settings.orbis_gemini_api_key, settings.orbis_gemini_model,
+                              groq_key=settings.orbis_groq_api_key, groq_model=settings.orbis_groq_model,
+                              openrouter_key=settings.orbis_openrouter_api_key, openrouter_model=settings.orbis_openrouter_model)
     app.state.predictions = get_service()  # loads trained models in a background thread
     from app.live.celestrak import CelesTrak
     from app.live.debris import watch_objects
     from app.live.monitor import LiveMonitor
     app.state.live = LiveMonitor(CelesTrak(REPO_ROOT / "data" / "cache" / "celestrak"),
-                                 [g.strip() for g in settings.vyoma_live_groups.split(",") if g.strip()],
-                                 settings.vyoma_iss_telemetry_enabled,
+                                 [g.strip() for g in settings.orbis_live_groups.split(",") if g.strip()],
+                                 settings.orbis_iss_telemetry_enabled,
                                  watch=watch_objects if settings.spacetrack_configured else None)
-    live_load = asyncio.create_task(app.state.live.refresh() if settings.vyoma_live_autoload else asyncio.sleep(0))
+    live_load = asyncio.create_task(app.state.live.refresh() if settings.orbis_live_autoload else asyncio.sleep(0))
     for s in app.state.sessions.all():
         s.models_ready = lambda: app.state.predictions.status == "ok"
         s.live_monitor = app.state.live
-        if settings.vyoma_default_mode in ("simulation", "live_monitoring"):
-            s.operating_mode = settings.vyoma_default_mode
+        if settings.orbis_default_mode in ("simulation", "live_monitoring"):
+            s.operating_mode = settings.orbis_default_mode
     from app.database.supabase import persist_loop, restore
     from app.database.connection import get_store
     store = get_store()
@@ -63,9 +63,9 @@ async def lifespan(app: FastAPI):
     if store.configured:
         await restore(store, app.state.sessions.all())
         persist = asyncio.create_task(persist_loop(store, app.state.sessions.all()))
-    loop = asyncio.create_task(simulation_loop(app, settings.vyoma_state_hz))
+    loop = asyncio.create_task(simulation_loop(app, settings.orbis_state_hz))
     watchdog = asyncio.create_task(link_watchdog(app))
-    log.info("VYOMA backend started", extra={"ctx": {"session": settings.vyoma_default_session_id, "state_hz": settings.vyoma_state_hz}})
+    log.info("ORBIS backend started", extra={"ctx": {"session": settings.orbis_default_session_id, "state_hz": settings.orbis_state_hz}})
     yield
     loop.cancel()
     watchdog.cancel()
@@ -75,8 +75,8 @@ async def lifespan(app: FastAPI):
     await app.state.live.iss.stop()
 
 
-app = FastAPI(title="VYOMA Mission Server", lifespan=lifespan)
-app.add_middleware(PrivateNetworkOnly, allow_public=settings.vyoma_allow_public_clients)
+app = FastAPI(title="ORBIS Mission Server", lifespan=lifespan)
+app.add_middleware(PrivateNetworkOnly, allow_public=settings.orbis_allow_public_clients)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,

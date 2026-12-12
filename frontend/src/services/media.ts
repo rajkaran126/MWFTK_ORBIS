@@ -1,9 +1,9 @@
 // Homepage media registry — the supplied reference footage. Decorative only: these videos are
 // never orbital simulation output. Override the base (e.g. a local mirror for offline LAN demos)
-// with VITE_VYOMA_MEDIA_BASE; if media cannot load, the homepage falls back to canvas previews.
+// with VITE_ORBIS_MEDIA_BASE; if media cannot load, the homepage falls back to canvas previews.
 
 const BASE =
-  (import.meta.env.VITE_VYOMA_MEDIA_BASE as string | undefined) ??
+  (import.meta.env.VITE_ORBIS_MEDIA_BASE as string | undefined) ??
   "https://d2ol7oe51mr4n9.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P";
 
 export const ASSETS = {

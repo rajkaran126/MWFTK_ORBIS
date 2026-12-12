@@ -70,7 +70,7 @@ export function PairingGate({ role }: { role: ClientRole }) {
           : held ? <p>{m.linkRefused.reason}. Close it on the other device, or unpair it from the Ground Station, then retry.</p> : isSim ? (
           <p>Enter the six-digit code shown on the Ground Station (Mission Link → Pair simulator).</p>
         ) : (
-          <p>Enter the operator token to claim the Ground Station role. It is set as <code>VYOMA_OPERATOR_TOKEN</code> on the server,
+          <p>Enter the operator token to claim the Ground Station role. It is set as <code>ORBIS_OPERATOR_TOKEN</code> on the server,
             or printed in the server console for this run.</p>
         )}
         {!held && !moved && (
@@ -124,7 +124,7 @@ export function PairSimulatorPanel() {
         <button className="btn primary" onClick={() => void issue()} disabled={m.link?.required === false}>Pair simulator</button>
         <button className="btn" onClick={() => void unpair("simulator")} disabled={!r?.simulator.paired}>Unpair simulator</button>
       </div>
-      {m.link?.required === false && <p className="muted small">Pairing is disabled on this server (VYOMA_LINK_REQUIRED=false).</p>}
+      {m.link?.required === false && <p className="muted small">Pairing is disabled on this server (ORBIS_LINK_REQUIRED=false).</p>}
       {code && left > 0 && (
         <div className="pair-code">
           <div className="mono" style={{ fontSize: 40, letterSpacing: 8 }}>{code.code}</div>

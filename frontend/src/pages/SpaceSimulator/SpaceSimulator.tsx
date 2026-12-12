@@ -18,7 +18,7 @@ const stored = (k: string, d: string) => (typeof localStorage !== "undefined" &&
 export function SpaceSimulator() {
   const mission = useMission();
   const send = useMissionCommand();
-  const [mode, setMode] = useState<CameraMode>(canonicalMode(stored("vyoma.cam", "global")));
+  const [mode, setMode] = useState<CameraMode>(canonicalMode(stored("orbis.cam", "global")));
   const q = "high"; // one graphics level (the selector was removed)
   const [bench] = useState(() => {
     const u = new URLSearchParams(location.search), sec = Number(u.get("bench"));
@@ -34,7 +34,7 @@ export function SpaceSimulator() {
   const rootRef = useRef<HTMLDivElement>(null);
   const [gl] = useState(webglAvailable);
 
-  useEffect(() => { localStorage.setItem("vyoma.cam", mode); }, [mode]);
+  useEffect(() => { localStorage.setItem("orbis.cam", mode); }, [mode]);
   useEffect(() => {
     const id = setInterval(() => setPerf({ ...perfRef.current }), 1000);
     const key = (e: KeyboardEvent) => {
@@ -45,8 +45,8 @@ export function SpaceSimulator() {
     };
     const pick = (e: Event) => setMode(canonicalMode(String((e as CustomEvent).detail)));
     addEventListener("keydown", key);
-    addEventListener("vyoma:camera", pick);
-    return () => { clearInterval(id); removeEventListener("keydown", key); removeEventListener("vyoma:camera", pick); };
+    addEventListener("orbis:camera", pick);
+    return () => { clearInterval(id); removeEventListener("keydown", key); removeEventListener("orbis:camera", pick); };
   }, []);
   // Follow operator camera requests from the ground station (local changes remain possible afterwards).
   const camReq = mission.session?.camera_request?.command_id;
@@ -80,7 +80,7 @@ export function SpaceSimulator() {
 
       {bench && <Benchmark seconds={bench.seconds} label={bench.label} quality={q} camera={mode} />}
       <header className="hud hud-tl">
-        <Link to="/" className="hud-brand">VYOMA · Space Simulation</Link>
+        <Link to="/" className="hud-brand">ORBIS · Space Simulation</Link>
         <div className="hud-row">
           <LinkBadge />
           <span className={`pill ${connection === "open" && !stale ? "ok" : "bad"}`}>{connection === "open" ? (stale ? "Stale state" : "Live") : connection}</span>
@@ -236,14 +236,14 @@ function TrackBar({ name }: { name: string }) {
   const [scale, setScale] = useState(1);
   useEffect(() => {
     const f = (e: Event) => setOn(Boolean((e as CustomEvent).detail));
-    addEventListener("vyoma:tracking", f);
-    const id = setInterval(() => setScale((window as any).__vyomaModelScale ?? 1), 300);
-    return () => { removeEventListener("vyoma:tracking", f); clearInterval(id); };
+    addEventListener("orbis:tracking", f);
+    const id = setInterval(() => setScale((window as any).__orbisModelScale ?? 1), 300);
+    return () => { removeEventListener("orbis:tracking", f); clearInterval(id); };
   }, []);
   return (
     <div className="hud-row small">
       {on ? <><span className="pill ok">TRACKING</span><span>{name}</span><button className="hud-btn" onClick={() => setTracking(false)}>Stop tracking (Esc)</button></>
-        : <button className="hud-btn" onClick={() => { window.dispatchEvent(new CustomEvent("vyoma:camera", { detail: "global" })); setTracking(true); }}>Track {name}</button>}
+        : <button className="hud-btn" onClick={() => { window.dispatchEvent(new CustomEvent("orbis:camera", { detail: "global" })); setTracking(true); }}>Track {name}</button>}
       <span className="muted-hud">{scale >= 20000 ? "too far for the model: shown as its dot" : scale > 1.05 ? `model enlarged ×${scale < 100 ? scale.toFixed(1) : Math.round(scale).toLocaleString()} to stay visible — not to scale` : "model at true size"}</span>
     </div>
   );

@@ -31,7 +31,7 @@ function TopBar() {
   );
   return (
     <header className="gs-topbar" aria-label="Mission status">
-      <div className="tb-title">VYOMA Ground Station</div>
+      <div className="tb-title">ORBIS Ground Station</div>
       <div className="tb-item"><LinkBadge /></div>
       {item("Session", session?.session_id ?? "—")}
       {item("Server", connection === "open" ? (stale ? "stale" : "connected") : connection, live ? "ok" : "bad")}
@@ -65,13 +65,13 @@ function useAgentNavigation() {
 export function GroundStationLayout() {
   const path = useLocation().pathname;
   useAgentNavigation();
-  const [collapsed, setCollapsed] = useState(() => localStorage.getItem("vyoma.gsNav") === "collapsed");
-  useEffect(() => { localStorage.setItem("vyoma.gsNav", collapsed ? "collapsed" : "open"); }, [collapsed]);
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem("orbis.gsNav") === "collapsed");
+  useEffect(() => { localStorage.setItem("orbis.gsNav", collapsed ? "collapsed" : "open"); }, [collapsed]);
   return (
     <div className={`gs${collapsed ? " is-collapsed" : ""}`}>
       <aside className="gs-nav">
         <div className="gs-nav-head">
-          <NavLink to="/" className="gs-brand" title="Back to homepage">{collapsed ? "V" : "VYOMA"}</NavLink>
+          <NavLink to="/" className="gs-brand" title="Back to homepage">{collapsed ? "V" : "ORBIS"}</NavLink>
           <button className="gs-collapse" onClick={() => setCollapsed((c) => !c)} aria-label={collapsed ? "Expand navigation" : "Collapse navigation"}>
             {collapsed ? "»" : "«"}
           </button>

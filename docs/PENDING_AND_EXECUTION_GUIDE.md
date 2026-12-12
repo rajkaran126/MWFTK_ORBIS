@@ -1,4 +1,4 @@
-# VYOMA: pending work and execution guide
+# ORBIS: pending work and execution guide
 
 This guide covers the state at commit `8b9aa4c` (Phase 10: LLUVIA) on `main`, 2026-12-12. Part 1 explains how to run what
 exists today. Part 2 lists everything still pending, with who unblocks it and the steps to execute it.
@@ -22,9 +22,9 @@ Copy-Item .env.example .env      # then edit .env (see 1.2)
 `.env` is ignored by git and is never sent to a browser.
 
 ```
-VYOMA_OPERATOR_TOKEN=<a long password you choose>   # unlocks the Ground Station; if unset, a one-time token is printed at each start
-VYOMA_GEMINI_API_KEY=<key from aistudio.google.com/apikey>   # LLUVIA; leave empty to keep it "unavailable"
-VYOMA_GEMINI_MODEL=gemini-3.5-flash-lite            # gemini-2.5-flash is closed to new users (checked 2026-12-12)
+ORBIS_OPERATOR_TOKEN=<a long password you choose>   # unlocks the Ground Station; if unset, a one-time token is printed at each start
+ORBIS_GEMINI_API_KEY=<key from aistudio.google.com/apikey>   # LLUVIA; leave empty to keep it "unavailable"
+ORBIS_GEMINI_MODEL=gemini-3.5-flash-lite            # gemini-2.5-flash is closed to new users (checked 2026-12-12)
 ```
 
 The other settings can stay at their defaults:
@@ -45,7 +45,7 @@ cd C:\Users\KARAN\ORBIS\frontend; npm run dev
 ```
 
 The web app listens on port 3000 on all network interfaces and forwards `/api` and `/ws` to the backend. The other laptop
-opens `http://<server-laptop-IP>:3000`. Only private-network addresses are accepted, unless `VYOMA_ALLOW_PUBLIC_CLIENTS=true`.
+opens `http://<server-laptop-IP>:3000`. Only private-network addresses are accepted, unless `ORBIS_ALLOW_PUBLIC_CLIENTS=true`.
 
 ### 1.4 Pair the two laptops (Mission Link)
 
@@ -145,7 +145,7 @@ Original plan, kept for reference:
 
 **A2: done.**
 - **Preflight:** `.\.venv\Scripts\python scripts\preflight.py [--online] [--prod] [--gemini]`. It checks Python, packages, Node, `.env`, operator token, Gemini key, Mission Link, network exposure, models, catalogue cache, ports and the production build, plus CelesTrak and clock skew with `--online`. Exit 1 on any FAIL.
-- **Start script:** `.\scripts\start-vyoma.ps1 -Prod [-Online]` builds the frontend, runs preflight and stops on failure, then serves everything from one process on port 3000. Use `-SkipPreflight` to override.
+- **Start script:** `.\scripts\start-orbis.ps1 -Prod [-Online]` builds the frontend, runs preflight and stops on failure, then serves everything from one process on port 3000. Use `-SkipPreflight` to override.
 
 Original plan, kept for reference:
 
@@ -245,8 +245,8 @@ Check that the numbers match the Live Monitoring page and that the tool chips ap
 
 | Needed | For | Status |
 |---|---|---|
-| `VYOMA_GEMINI_API_KEY` | LLUVIA chat (A4) and voice (A3) | **Missing.** Required. |
-| `VYOMA_OPERATOR_TOKEN` | Ground Station claim and approvals | Recommended (otherwise a new token at each start) |
+| `ORBIS_GEMINI_API_KEY` | LLUVIA chat (A4) and voice (A3) | **Missing.** Required. |
+| `ORBIS_OPERATOR_TOKEN` | Ground Station claim and approvals | Recommended (otherwise a new token at each start) |
 | Space-Track.org account | B1 option 1 | Optional |
 | Approval: QR library | A5 | Pending |
 | Approval: cloud / Supabase | Hosting and persistence beyond the LAN | Pending (can incur charges) |

@@ -1,4 +1,4 @@
-# VYOMA — Predict. Decide. Validate.
+# ORBIS — Predict. Decide. Validate.
 
 Satellite conjunction-risk prediction and mission-control platform for STAR FORGE (Software track, SW-5).
 Team MWFTK (Mythical Warriors Forged Through Kaos).
@@ -7,7 +7,7 @@ Two browsers (space simulator + ground station) share **one** FastAPI server, **
 mission session and **one** simulation clock. All simulated scenarios are synthetic; no real spacecraft
 are commanded.
 
-## Setting up VYOMA on your own laptop (for teammates)
+## Setting up ORBIS on your own laptop (for teammates)
 
 Follow these steps in order. They work on Windows (PowerShell); macOS and Linux commands are given where they differ.
 Some things are **not on GitHub** on purpose: secret keys, the training data and the trained models. These steps
@@ -39,7 +39,7 @@ cd frontend; npm install; cd ..
 ```
 
 macOS / Linux: `python3 -m venv .venv`, then `.venv/bin/python -m pip install -r backend/requirements.txt`.
-(`scripts/start-vyoma.ps1` also does this automatically the first time if you skip it.)
+(`scripts/start-orbis.ps1` also does this automatically the first time if you skip it.)
 
 ### Step 4: Create your settings file (`.env`)
 
@@ -54,10 +54,10 @@ everything else can stay empty and that feature simply switches off.
 
 | Setting | What to put | Needed for |
 |---|---|---|
-| `VYOMA_OPERATOR_TOKEN` | Any secret word you choose (replace `change-me`). You type it on the Ground Station when pairing. | Pairing the two screens (**required**) |
-| `VYOMA_GEMINI_API_KEY` | Free key from https://aistudio.google.com/apikey | LLUVIA chatbot (main) |
-| `VYOMA_GROQ_API_KEY` | Free key from https://console.groq.com/keys | LLUVIA backup 1 |
-| `VYOMA_OPENROUTER_API_KEY` | Free key from https://openrouter.ai/keys | LLUVIA backup 2 |
+| `ORBIS_OPERATOR_TOKEN` | Any secret word you choose (replace `change-me`). You type it on the Ground Station when pairing. | Pairing the two screens (**required**) |
+| `ORBIS_GEMINI_API_KEY` | Free key from https://aistudio.google.com/apikey | LLUVIA chatbot (main) |
+| `ORBIS_GROQ_API_KEY` | Free key from https://console.groq.com/keys | LLUVIA backup 1 |
+| `ORBIS_OPENROUTER_API_KEY` | Free key from https://openrouter.ai/keys | LLUVIA backup 2 |
 | `SPACETRACK_IDENTITY`, `SPACETRACK_PASSWORD` | Your **own** free Space-Track.org login (e-mail and password; sign up at https://www.space-track.org/auth/createAccount). Do not share logins: Space-Track's rules forbid it. | Current Conjunctions page and the debris watch colours |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Either ask the team lead for the team project's URL and secret key (send privately, never in chat groups or GitHub), or create your own free project at https://supabase.com (see Step 8). | Saving the mission log between restarts |
 | `DATABASE_URL` | Leave empty (only used for a plain PostgreSQL database when Supabase is not set). | — |
@@ -113,14 +113,14 @@ https://supabase.com, then in its **SQL editor** run these two files from `supab
 Then put the project URL and its **secret** key (Project Settings → API keys) in `.env` as `SUPABASE_URL` and
 `SUPABASE_SERVICE_ROLE_KEY`. System Settings shows `database ok` when it works.
 
-### Step 9: Start VYOMA
+### Step 9: Start ORBIS
 
 ```powershell
-.\scripts\start-vyoma.ps1          # development: API on :8000 + website on :3000
-.\scripts\start-vyoma.ps1 -Prod    # demo: one server on :3000 serving the built website (recommended for two laptops)
+.\scripts\start-orbis.ps1          # development: API on :8000 + website on :3000
+.\scripts\start-orbis.ps1 -Prod    # demo: one server on :3000 serving the built website (recommended for two laptops)
 ```
 
-macOS / Linux: `./scripts/start-vyoma.sh` (add `--prod` for the demo mode). The script first runs a preflight check
+macOS / Linux: `./scripts/start-orbis.sh` (add `--prod` for the demo mode). The script first runs a preflight check
 and stops with clear `FAIL` lines if something is missing (wrong Python or Node version, missing packages, and so on).
 
 To start the two parts by hand instead (two terminals):
@@ -137,7 +137,7 @@ Then open **http://localhost:3000**:
 
 ### Step 10: Pair the two screens
 
-1. On the Ground Station, type your `VYOMA_OPERATOR_TOKEN` and press **Claim**.
+1. On the Ground Station, type your `ORBIS_OPERATOR_TOKEN` and press **Claim**.
 2. Go to **System Settings → Mission Link → Pair simulator** to get a six-digit code.
 3. On the Simulator, type the code and press **Pair**.
 
@@ -146,13 +146,13 @@ Pairing is remembered after restarts. Keep one tab per screen. For the full guid
 
 ### Using two laptops
 
-Run VYOMA on one laptop (the host, ideally with `-Prod`). The script prints the host's address, for example
+Run ORBIS on one laptop (the host, ideally with `-Prod`). The script prints the host's address, for example
 `http://192.168.1.20:3000`. Both laptops must be on the same Wi-Fi. On the second laptop open
 `http://<host-ip>:3000/ground-station` (or `/simulator`). On a Windows host, set the Wi-Fi network to **Private**
 and allow port 3000 once, in an administrator PowerShell:
 
 ```powershell
-New-NetFirewallRule -DisplayName "VYOMA 3000" -Direction Inbound -Protocol TCP -LocalPort 3000 -Profile Private -Action Allow
+New-NetFirewallRule -DisplayName "ORBIS 3000" -Direction Inbound -Protocol TCP -LocalPort 3000 -Profile Private -Action Allow
 ```
 
 ### Check that everything works
@@ -170,8 +170,8 @@ Tests that need the training data or trained models are skipped (not failed) unt
 | Problem | Fix |
 |---|---|
 | `python` or `node` is not recognised | Reinstall it with "Add to PATH" ticked, then open a new terminal. |
-| `start-vyoma.ps1 cannot be loaded because running scripts is disabled` | Run once: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` |
-| Port 8000 or 3000 is already in use | Close the other VYOMA window, or restart the laptop. |
+| `start-orbis.ps1 cannot be loaded because running scripts is disabled` | Run once: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` |
+| Port 8000 or 3000 is already in use | Close the other ORBIS window, or restart the laptop. |
 | Every page shows dashes / "Waiting for the mission server" | The API is not running, or this screen is not paired (Step 10). |
 | LLUVIA says "unavailable" | Add at least one LLUVIA key to `.env` and restart the API. |
 | Current Conjunctions is empty | Add your Space-Track login to `.env` and restart the API. |
@@ -184,7 +184,7 @@ Tests that need the training data or trained models are skipped (not failed) unt
 
 ---
 
-# Feature guide — what VYOMA does today and why
+# Feature guide — what ORBIS does today and why
 
 This section explains every feature built so far (Phases 00–08 and the live-monitoring extension): what you see, why it exists, and what the
 numbers mean. Two rules apply everywhere:
@@ -227,14 +227,14 @@ A "planet jumping" landing page with two worlds:
 * **Earth → "Enter Workspace"** opens the Ground Station (laptop 2, mission control).
 * **Mars → "Enter Simulation"** opens the Space Simulator (laptop 1, the 3-D space view).
 
-*Why:* the judges immediately see that VYOMA is two cooperating systems, and each laptop knows which one to open.
+*Why:* the judges immediately see that ORBIS is two cooperating systems, and each laptop knows which one to open.
 
 ## 3. Synthetic scenarios (shared by both laptops)
 
 | Scenario | Set-up | Expected decision | Why it exists |
 |---|---|---|---|
 | **A — close crossing** | 180 m radial miss, 62° crossing, 7.8 km/s relative speed, synthetic covariance | Manoeuvre assessment | shows a dangerous case end-to-end |
-| **B — distant pass** | 9.5 km miss, synthetic covariance | No manoeuvre | shows VYOMA does **not** act on every alert |
+| **B — distant pass** | 9.5 km miss, synthetic covariance | No manoeuvre | shows ORBIS does **not** act on every alert |
 | **C — incomplete information** | 1.4 km miss, **no covariance** | Human review | shows honest escalation when data is missing |
 
 All three start at epoch 2026-12-10 00:00 UTC, with the closest approach designed for T+40 min (2,400 s). Each is built by
@@ -262,7 +262,7 @@ Reference frame: ECI J2000, km and km/s. Without covariance the app shows
   rim. The sun direction is computed from the simulated time, so the terminator is in the right place.
 * **Real star background:** NASA SVS star map in correct celestial orientation, with the **Moon** at its computed
   position, true size and tidal locking.
-* **Spacecraft:** VYOMA-1 (purple, primary) and the secondary object (orange, a spent upper stage), modelled in Blender.
+* **Spacecraft:** ORBIS-1 (purple, primary) and the secondary object (orange, a spent upper stage), modelled in Blender.
 * **Orbit lines:** one orbital period of each object's current orbit.
 * **Closest-approach marker:** where and when the two objects come nearest.
 * **Digital-twin candidates (dashed):** cyan = passed validation, red = rejected, bright cyan (thicker) = approved; the original orbit is purple. These are
@@ -392,7 +392,7 @@ Measured results in Scenario A (computed live, not scripted):
 * +3 m/s → **rejected**, over the fuel budget.
 
 **Approval (human in the loop).** Approving requires the ground-station role, the operator token (set
-`VYOMA_OPERATOR_TOKEN` in `.env`) and a confirmation tick. The server re-checks the session, the timeline generation,
+`ORBIS_OPERATOR_TOKEN` in `.env`) and a confirmation tick. The server re-checks the session, the timeline generation,
 the candidate's status, that the orbit hasn't changed since the candidate was simulated, that the burn time is still
 in the future, and that no other burn is pending. Duplicate or stale approvals are refused.
 
@@ -430,7 +430,7 @@ A guided, **server-driven** run of the whole workflow. The server owns the stage
 | 5 Judge authorisation | 1:20–… | "Awaiting authorisation" | **AUTHORISE SIMULATED MANOEUVRE**. The demo holds (clock paused) until the judge presses it and can never skip it |
 | 6 Execution and results | | Execution camera, thruster plume, Δv arrow, revised orbit | Approval, execution, before and after numbers |
 | 7 Alternatives | ~2:00 | Network view | Scenario B → no manoeuvre, Scenario C → human review |
-| 8 Finale | ~2:15–2:30 | Cinematic view, "VYOMA — PREDICT. DECIDE. VALIDATE." | Mission summary and the **measured** duration |
+| 8 Finale | ~2:15–2:30 | Cinematic view, "ORBIS — PREDICT. DECIDE. VALIDATE." | Mission summary and the **measured** duration |
 
 **Controls:** start (with the operator token), pause, resume, next stage, restart (a fresh timeline that invalidates old approvals), and exit to Research Mode. The presenter's narration is shown on the ground station.
 *Why:* judges see the complete workflow in about 2.5 minutes without waiting, but nothing is faked or pre-recorded.
@@ -464,14 +464,14 @@ Details, attribution and measurements: [docs/GODS_EYE_VIEW_INTEGRATION.md](docs/
   `data/raw/spacetrack/`. Endpoint: `/api/spacetrack/cdm`.
 * Messages are grouped into conjunction events (same object pair and TCA; the two mirrored copies of each update are
   kept once), each with its published Pc history; a filter shows debris conjunctions only.
-* Pc and minimum range are Space-Track's published values, not VYOMA outputs. These messages have no covariance, so
+* Pc and minimum range are Space-Track's published values, not ORBIS outputs. These messages have no covariance, so
   they are displayed, never fed to the Kelvins-trained models. Space-Track's user agreement limits redistribution.
 
 **Debris watch (catalogue-based debris detection, `backend/app/live/debris.py`).** On the same Space-Track events:
 every conjunction with an object typed DEBRIS is detected; the threatened object is identified (active payload, rocket
 body or other debris); each fragment is traced to its breakup source from its designation ("FENGYUN 1C DEB" ->
 FENGYUN 1C) and sources are ranked; the published Pc trend gives a display tier (HIGH: Pc >= 1e-3, or >= 1e-4 and
-rising >= 10x; ELEVATED: Pc >= 1e-4; MONITOR otherwise). The tiers are VYOMA's display rule, not an operational
+rising >= 10x; ELEVATED: Pc >= 1e-4; MONITOR otherwise). The tiers are ORBIS's display rule, not an operational
 standard. LLUVIA can query it with the read-only tool `get_current_conjunctions` (cached data, no network call).
 
 **In the 3D views.** The objects in upcoming debris conjunctions (fragments and the objects they threaten) are added
@@ -491,9 +491,9 @@ write nothing). System Settings shows `database ok` when it works; saving failur
 
 ### 6.13 LLUVIA assistant providers
 
-LLUVIA uses Google Gemini (`VYOMA_GEMINI_API_KEY`, default model `gemini-3.5-flash-lite`). If Gemini fails or is not
-configured it falls back to Groq (`VYOMA_GROQ_API_KEY`, default `openai/gpt-oss-120b`), then to OpenRouter
-(`VYOMA_OPENROUTER_API_KEY`, default `nvidia/nemotron-3-ultra-550b-a55b:free`; free models can be busy, so any `:free` model that supports tools can replace it); both use OpenAI-compatible chat completions with
+LLUVIA uses Google Gemini (`ORBIS_GEMINI_API_KEY`, default model `gemini-3.5-flash-lite`). If Gemini fails or is not
+configured it falls back to Groq (`ORBIS_GROQ_API_KEY`, default `openai/gpt-oss-120b`), then to OpenRouter
+(`ORBIS_OPENROUTER_API_KEY`, default `nvidia/nemotron-3-ultra-550b-a55b:free`; free models can be busy, so any `:free` model that supports tools can replace it); both use OpenAI-compatible chat completions with
 the same validated tools and rules. The answer reports which provider replied. Keys stay on the server.
 
 LLUVIA also answers any question about using the website. Its tool `get_website_guide` reads the matching sections of

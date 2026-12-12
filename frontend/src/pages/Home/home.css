@@ -1,11 +1,11 @@
-/* VYOMA homepage — ported from the "Planet Jumping" spec (exact values), scoped to the homepage. */
+/* ORBIS homepage — ported from the "Planet Jumping" spec (exact values), scoped to the homepage. */
 @font-face { font-family: "SF Pro"; font-weight: 400; src: local("SF Pro Text"), local("SF Pro Display"), local("SF Pro"), local("SFProText-Regular"); }
 @font-face { font-family: "SF Pro"; font-weight: 700; src: local("SF Pro Text Bold"), local("SF Pro Display Bold"), local("SFProText-Bold"); }
 @font-face { font-family: "SF Pro Thin"; font-weight: 100; src: local("SF Pro Display Thin"), local("SFProDisplay-Thin"); }
 @font-face { font-family: "Aalto"; font-weight: 400; src: local("Aalto"), local("Aalto Regular"); }
 
-body.vyoma-home { font-family: "SF Pro", Arial, sans-serif; color: #fff; background: #090807; font-synthesis: none; }
-html:has(body.vyoma-home), body.vyoma-home, body.vyoma-home #root { margin: 0; width: 100%; height: 100%; overflow: hidden; }
+body.orbis-home { font-family: "SF Pro", Arial, sans-serif; color: #fff; background: #090807; font-synthesis: none; }
+html:has(body.orbis-home), body.orbis-home, body.orbis-home #root { margin: 0; width: 100%; height: 100%; overflow: hidden; }
 .experience *, .experience *::before, .experience *::after { box-sizing: border-box; }
 
 .experience { position: relative; width: 100%; height: 100%; min-height: 540px; overflow: hidden; background: #0a0908; }
@@ -24,7 +24,7 @@ html:has(body.vyoma-home), body.vyoma-home, body.vyoma-home #root { margin: 0; w
 .nav .active { background: #fff; color: #000; }
 .menu { height: 42px; padding: 0 20px; border: 0; border-radius: 999px; background: #fff; color: #000; cursor: pointer; font: inherit; }
 
-/* live mission status (VYOMA addition — all values from the mission server) */
+/* live mission status (ORBIS addition — all values from the mission server) */
 .status-pill { margin-left: 56px; display: flex; align-items: center; gap: 14px; font-size: 12px; color: rgba(255,255,255,.78); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .status-pill b { font-weight: 700; color: #fff; }
 .status-pill .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
@@ -105,7 +105,7 @@ html:has(body.vyoma-home), body.vyoma-home, body.vyoma-home #root { margin: 0; w
 
 /* custom cursor */
 @media (pointer: fine) {
-  body.vyoma-home, body.vyoma-home button, body.vyoma-home a, body.vyoma-home .portal { cursor: none !important; }
+  body.orbis-home, body.orbis-home button, body.orbis-home a, body.orbis-home .portal { cursor: none !important; }
 }
 .custom-cursor { display: block; position: fixed; left: 0; top: 0; z-index: 100; width: 1px; height: 1px; pointer-events: none; opacity: 0; transition: opacity .2s ease; }
 .custom-cursor.is-visible { opacity: 1; }
@@ -115,13 +115,13 @@ html:has(body.vyoma-home), body.vyoma-home, body.vyoma-home #root { margin: 0; w
 .custom-cursor.is-enter .cursor-orbit { transform: translate(-50%,-50%) scale(1.16); }
 .cursor-label { position: absolute; top: 26px; left: 0; transform: translateX(-50%) translateY(-4px); font: 16px/1.2 "SF Pro", Arial, sans-serif; white-space: nowrap; opacity: 0; transition: opacity .2s ease, transform .3s cubic-bezier(.22,1,.36,1); }
 .custom-cursor.is-enter .cursor-label { opacity: 1; transform: translateX(-50%) translateY(0); }
-body.vyoma-home:not(.preload-complete) .custom-cursor { opacity: 0 !important; }
+body.orbis-home:not(.preload-complete) .custom-cursor { opacity: 0 !important; }
 
 /* entrance / switch animations */
-body.vyoma-home:not(.intro-ready) .header,
-body.vyoma-home:not(.intro-ready) .planet-list,
-body.vyoma-home:not(.intro-ready) .planet-content h1,
-body.vyoma-home:not(.intro-ready) .planet-content .fact { opacity: 0; }
+body.orbis-home:not(.intro-ready) .header,
+body.orbis-home:not(.intro-ready) .planet-list,
+body.orbis-home:not(.intro-ready) .planet-content h1,
+body.orbis-home:not(.intro-ready) .planet-content .fact { opacity: 0; }
 .intro-ready .header { animation: reveal-down .9s cubic-bezier(.22,1,.36,1) .1s both; }
 .intro-ready .planet-list { animation: reveal-side .9s cubic-bezier(.22,1,.36,1) .65s both; }
 .content-revealing h1 { animation: title-rise 1.05s cubic-bezier(.16,1,.3,1) both; }

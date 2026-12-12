@@ -4,7 +4,7 @@ import { Component, type ReactNode } from "react";
 export class ErrorBoundary extends Component<{ fallback: (err: Error) => ReactNode; children: ReactNode }, { err: Error | null }> {
   state = { err: null as Error | null };
   static getDerivedStateFromError(err: Error) { return { err }; }
-  componentDidCatch(err: Error) { console.error("[vyoma] render failure:", err); }
+  componentDidCatch(err: Error) { console.error("[orbis] render failure:", err); }
   render() { return this.state.err ? this.props.fallback(this.state.err) : this.props.children; }
 }
 
@@ -13,7 +13,7 @@ export function Guard({ name, resetKey, children }: { name: string; resetKey?: s
   return (
     <ErrorBoundary key={resetKey} fallback={(e) => (
       <div className="gs-panel guard" role="alert">
-        <b>{name} hit an error and was stopped</b> so the rest of VYOMA keeps working.
+        <b>{name} hit an error and was stopped</b> so the rest of ORBIS keeps working.
         <p className="muted small mono">{e.message}</p>
         <button className="btn" onClick={() => location.reload()}>Reload page</button>
       </div>)}>

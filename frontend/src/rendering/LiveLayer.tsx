@@ -135,7 +135,7 @@ export function LiveLayer({ mission, root, scaleRef }: {
         const dist = r.clone().add(root.current?.position ?? new THREE.Vector3()).distanceTo(camera.position);
         const k = modelScale(dist, camera as THREE.PerspectiveCamera, selSizeM);
         sg.scale.setScalar((scaleRef.current * Math.min(k, MAX_SCALE)) / M_PER_UNIT);
-        (window as any).__vyomaModelScale = k;
+        (window as any).__orbisModelScale = k;
       }
     } else if (sg) sg.visible = false;
   });
@@ -163,14 +163,14 @@ export function LiveLayer({ mission, root, scaleRef }: {
 const GLB_BASIS = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
   new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0)));
 
-/** The selected catalogue object "pops out" as a model at true size: the VYOMA Blender satellite for payloads,
+/** The selected catalogue object "pops out" as a model at true size: the ORBIS Blender satellite for payloads,
  *  the Blender rocket body for rocket bodies, a small neutral fragment for other debris. */
 function CatalogueModel({ entry }: { entry: { name: string; class: string } }) {
   const rocket = /R\/B|ROCKET/i.test(entry.name);
   if (entry.class === "debris" && !rocket) {
     return <mesh><icosahedronGeometry args={[0.6, 0]} /><meshStandardMaterial color="#8d8f96" metalness={0.5} roughness={0.6} flatShading /></mesh>;
   }
-  return <GlbModel url={rocket ? "/assets/models/secondary-rocket-body.glb" : "/assets/models/vyoma-primary.glb"} />;
+  return <GlbModel url={rocket ? "/assets/models/secondary-rocket-body.glb" : "/assets/models/orbis-primary.glb"} />;
 }
 
 function GlbModel({ url }: { url: string }) {
@@ -179,7 +179,7 @@ function GlbModel({ url }: { url: string }) {
   return <group quaternion={GLB_BASIS}><primitive object={obj} /></group>;
 }
 
-// ------------------------------------------------------------------ procedural ISS (original VYOMA model)
+// ------------------------------------------------------------------ procedural ISS (original ORBIS model)
 // Simplified geometry in metres (truss ~109 m along x, pressurised modules along y, zenith z). Joint axes follow the
 // public ISS configuration also used by God's Eye View's articulation: SARJ (alpha) turns each outboard truss about
 // the truss axis; each array's BGA (beta) turns the wing about its mast; TRRJ turns the main radiators.

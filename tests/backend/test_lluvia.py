@@ -169,7 +169,7 @@ def test_website_guide_tool_covers_every_page_and_the_rule_is_fixed():
                  "Event Logs", "System Settings", "LLUVIA", "glossary", "Troubleshooting"):
         assert page in titles, page
     assert "Pairing the laptops (Mission Link)" in lookup("how do I pair the simulator")["sections"]
-    assert list(lookup("")["sections"]) == ["What VYOMA is", "Getting started (step by step)"]
+    assert list(lookup("")["sections"]) == ["What ORBIS is", "Getting started (step by step)"]
     res, ev = run_tool("get_website_guide", {"topic": "digital twin burn"}, None, None)
     assert ev == [] and "Orbital Digital Twin page" in res["result"]["sections"]
     assert "get_website_guide" in L.SYSTEM and "simplest language" in L.SYSTEM

@@ -7,12 +7,12 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.sessions.manager import MissionSession, ScheduledAction
 
-WS = "/ws/mission/vyoma-default?role="
+WS = "/ws/mission/orbis-default?role="
 
 
 def cmd(ws, type_, **kw):
     cid = kw.pop("command_id", uuid.uuid4().hex)
-    ws.send_json({"type": type_, "command_id": cid, "session_id": "vyoma-default", **kw})
+    ws.send_json({"type": type_, "command_id": cid, "session_id": "orbis-default", **kw})
     return cid
 
 

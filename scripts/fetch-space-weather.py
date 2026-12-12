@@ -14,7 +14,7 @@ from intelligence import config as C  # noqa: E402
 from intelligence.preprocessing.dating import SW_URL  # noqa: E402
 
 C.SPACE_WEATHER_CSV.parent.mkdir(parents=True, exist_ok=True)
-req = urllib.request.Request(SW_URL, headers={"User-Agent": "vyoma-research-client"})
+req = urllib.request.Request(SW_URL, headers={"User-Agent": "orbis-research-client"})
 data = urllib.request.urlopen(req, timeout=60).read()
 if not data.startswith(b"DATE,"):
     sys.exit("unexpected content from CelesTrak; not saved")
