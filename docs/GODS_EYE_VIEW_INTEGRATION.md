@@ -199,3 +199,22 @@ VYOMA_LIVE_AUTOLOAD=true              # tests set false: they never contact prov
 - Live mode uses one shared selection per session; there are no per-user views.
 - The catalogue is sent whole (429 KB). For the `active` group (about 10,000 objects), send it in chunks.
 - Pass prediction for a ground observer (upstream `satellitePass.js`) is not integrated.
+
+## 7. Live collision monitor (simulator rework)
+
+The simulator now starts in live monitoring (`VYOMA_DEFAULT_MODE=live_monitoring`; tests use `simulation`). Behaviour follows
+God's Eye View's satellite handling: click a dot to open it and track it, the orbit is drawn through the object's live position,
+and the globe turns under drag. Its hosted app requires a Google sign-in, so this is based on its public source, not a live session.
+
+| Area | Behaviour |
+|---|---|
+| Cameras | 1 Globe, 2 Satellite follow, 3 Conjunction inspection, 4 Manoeuvre comparison (hypothetical). Cinematic, free, network and the graphics selector were removed. Legacy camera names from older server cues map to these. |
+| Controls | Damping-free orbit controls in every mode. A trackpad two-finger swipe (wheel event with fractional or sideways delta) rotates; a pinch (ctrl+wheel) and a notched mouse wheel zoom. The globe auto-rotates after 4 s idle. |
+| Selection | Clicking a dot selects it and switches to follow. Payloads appear as the Blender VYOMA model and rocket bodies as the Blender rocket body, both at true size. Shift-click builds a 2–4 object inspection set. |
+| Alignment | The camera, markers, model, orbit arc, nadir line and proximity lines all use one per-frame timestamp. The camera previously read last frame's position, which put it about 120 m behind at 60 fps and kilometres behind when frames were slow. Close-range lines are drawn relative to the satellite. A local ±10 min two-body arc with quadratic sampling replaces the coarse ring, whose chords sag up to about 1 km, while the camera is within 300 km. |
+| Debris | The live catalogue adds CelesTrak's `iridium-33-debris` and `cosmos-2251-debris` groups (real fragment clouds). The catalogue grows from 848 to 1,538 objects; rocket bodies and debris go from 128 to 818. |
+| Inspection | `LIVE_INSPECT` computes the pairwise SGP4 closest approach over 24 h for 2–4 objects. It uses a 30 s grid, and every local minimum that could hide a closer approach is refined with bounded Brent. Results show miss distance only: no covariance and no Pc. |
+| What-if | `LIVE_WHATIF` (operator only) seeds a DOP853 + J2 twin from both objects' current SGP4 states and checks the twin against SGP4, flagging it as not representative if they differ by more than 2 km. SLSQP then finds the minimum delta-v for the separation target. Every result reports "no burn needed" or "no feasible burn within limits" explicitly. The what-if is hypothetical and never commands a spacecraft. |
+
+Example (real catalogue, 2026-12-12): HST, COSMOS 1975 and COSMOS 1536 give a closest pair of COSMOS 1975 / COSMOS 1536 at
+5.41 km. With a 10 km target the what-if needs 0.090 m/s, and the twin and SGP4 agree within 0.42 km.

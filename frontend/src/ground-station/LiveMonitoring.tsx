@@ -47,16 +47,13 @@ export function LiveMonitoring() {
           <span className="tag">PUBLIC DATA · PUBLISHED ELEMENTS + SGP4 ESTIMATES · NOT CDMs</span>
         </header>
         <div className="panel-tools">
-          <div className="seg" role="group" aria-label="Operating mode">
-            <button className={`btn${mode === "simulation" ? " primary" : ""}`} onClick={() => act("SET_OPERATING_MODE", { mode: "simulation" })}>Simulation (synthetic)</button>
-            <button className={`btn${mode === "live_monitoring" ? " primary" : ""}`} disabled={!live?.objects} onClick={() => act("SET_OPERATING_MODE", { mode: "live_monitoring" })}>Live monitoring (UTC)</button>
-          </div>
-          <span className="mono live-clock">{mode === "live_monitoring" ? (utc ? `${utc.toISOString().slice(0, 19).replace("T", " ")} UTC` : "waiting for first state…") : "simulation clock in use"}</span>
+          {mode !== "live_monitoring" && <button className="btn primary" disabled={!live?.objects} onClick={() => act("SET_OPERATING_MODE", { mode: "live_monitoring" })}>Start live monitoring</button>}
+          <span className="mono live-clock">{mode === "live_monitoring" ? (utc ? `${utc.toISOString().slice(0, 19).replace("T", " ")} UTC` : "waiting for first state…") : "live catalogue not active"}</span>
           <button className="btn" disabled={live?.loading} onClick={() => act("LIVE_REFRESH")}>{live?.loading ? "Refreshing…" : "Refresh catalogue"}</button>
         </div>
         {msg && <p className="warn-text">{msg}</p>}
         <p className="muted small">Live mode shows published orbital elements and positions VYOMA estimates from them with SGP4 on the UTC clock — the same samples on both laptops.
-          The synthetic simulation, its clock and any hypothetical manoeuvres are kept separate. No collision probability or CDM is derived from this catalogue.</p>
+          Hypothetical what-if manoeuvres are kept separate from live state. No collision probability or CDM is derived from this catalogue.</p>
       </section>
 
       <div className="cdm-grid">

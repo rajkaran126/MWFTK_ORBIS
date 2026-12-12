@@ -33,9 +33,9 @@ describe("ground station", () => {
     expect(localStorage.getItem("vyoma.gsNav")).toBe("collapsed");
   });
 
-  it("controls are disabled while disconnected", () => {
+  it("event logs render and the synthetic clock controls are gone", () => {
     at("/ground-station/logs");
-    expect((screen.getByRole("button", { name: "Play" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Play" })).toBeNull();
     expect(screen.getByText("Event logs")).toBeTruthy();
   });
 });

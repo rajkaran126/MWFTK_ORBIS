@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { useMissionCommand } from "../providers/MissionProvider";
-import { eciToScene } from "../simulation/orbit";
+import { eciToScene, propagate } from "../simulation/orbit";
 import type { MissionState, Vec3 } from "../types/mission";
 
 const R_E_UNITS = 6.378137; // Earth radius in scene units (1 unit = 1000 km)
@@ -48,6 +48,11 @@ export function OrbitRing({ mission, root }: { mission: MutableRefObject<Mission
   const last = useRef(0);
   const _c = useMemo(() => new THREE.Vector3(), []);
   useFrame(({ camera }) => {
+    const est = mission.current.live?.payload?.selected;
+    if (est && root.current) { // near the satellite the local arc takes over (the chords would float off the model)
+      const far = new THREE.Vector3(...eciToScene(est.r_km)).add(root.current.position).length() > 0.3;
+      line.visible = chev.visible = far;
+    }
     if (!pts.length || performance.now() - last.current < 150) return;
     last.current = performance.now();
     const off = root.current?.position ?? _c.set(0, 0, 0);
@@ -80,7 +85,7 @@ export function OrbitRing({ mission, root }: { mission: MutableRefObject<Mission
 }
 
 /** Ground track over one orbit, nadir line and the coverage footprint (horizon circle at 10 deg minimum elevation). */
-export function GroundTrack({ mission }: { mission: MutableRefObject<MissionState> }) {
+export function GroundTrack({ mission, selState }: { mission: MutableRefObject<MissionState>; selState: () => { r: Vec3; v: Vec3 } | null }) {
   const gt = mission.current.session?.live?.ground_track ?? [];
   const track = useMemo(() => {
     const g = new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array(Math.max(1, gt.length) * 3), 3));
@@ -101,8 +106,18 @@ export function GroundTrack({ mission }: { mission: MutableRefObject<MissionStat
     return l;
   }, []);
   const lastSample = useRef<unknown>(null);
+  const ng = useRef<THREE.Group>(null);
   useFrame(() => {
     const m = mission.current;
+    // nadir line: from the satellite's per-frame position straight down to the surface (relative to the satellite)
+    const st = selState();
+    nadir.visible = !!st;
+    if (st && ng.current) {
+      const r = new THREE.Vector3(...eciToScene(st.r)), down = r.clone().setLength(R_E_UNITS + 0.005).sub(r);
+      ng.current.position.copy(r);
+      const np = nadir.geometry.getAttribute("position") as THREE.BufferAttribute;
+      np.setXYZ(0, 0, 0, 0); np.setXYZ(1, down.x, down.y, down.z); np.needsUpdate = true;
+    }
     // ground geometry only changes with each 1 Hz sample: rebuild then, not every frame
     if (m.live?.payload === lastSample.current && lastSample.current !== null && track.userData.gt === gt) return;
     lastSample.current = m.live?.payload ?? null; track.userData.gt = gt;
@@ -112,12 +127,8 @@ export function GroundTrack({ mission }: { mission: MutableRefObject<MissionStat
     pos.needsUpdate = true;
     track.computeLineDistances();
     const est = m.live?.payload.selected;
-    foot.visible = nadir.visible = !!est;
+    foot.visible = !!est;
     if (!est) return;
-    const sub = ecefToScene(est.latitude_deg, est.longitude_deg, 5, gm);
-    const sat = new THREE.Vector3(...eciToScene(est.r_km));
-    const np = nadir.geometry.getAttribute("position") as THREE.BufferAttribute;
-    np.setXYZ(0, sat.x, sat.y, sat.z); np.setXYZ(1, sub.x, sub.y, sub.z); np.needsUpdate = true;
     // footprint: Earth-central angle lambda for 10 deg minimum elevation
     const eps = 10 * DEG, rho = Math.asin(6378.137 / (6378.137 + est.altitude_km));
     const lam = Math.PI / 2 - eps - Math.asin(Math.sin(rho) * Math.cos(eps)) * 1;
@@ -132,34 +143,72 @@ export function GroundTrack({ mission }: { mission: MutableRefObject<MissionStat
     }
     fp.needsUpdate = true;
   });
-  return <group><primitive object={track} /><primitive object={foot} /><primitive object={nadir} /></group>;
+  return <group><primitive object={track} /><primitive object={foot} /><group ref={ng}><primitive object={nadir} /></group></group>;
 }
 
-/** Lines from the selection to its nearest catalogued objects (server KD-tree), coloured by distance. */
-export function ProximityLines({ mission }: { mission: MutableRefObject<MissionState> }) {
+/** Lines from the selection to its nearest catalogued objects (server KD-tree), coloured by distance. Anchored at the
+ *  selection's per-frame position (same instant as its model) with vertices relative to it, so they meet the model exactly. */
+export function ProximityLines({ mission, selState, positions, index }: {
+  mission: MutableRefObject<MissionState>; selState: () => { r: Vec3; v: Vec3 } | null; positions: () => THREE.BufferAttribute; index: Map<number, number>;
+}) {
+  const g = useRef<THREE.Group>(null);
   const lines = useMemo(() => {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(12 * 3), 3));
-    g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(12 * 3), 3));
-    const l = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.85 }));
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(12 * 3), 3));
+    geo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(12 * 3), 3));
+    const l = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.85 }));
     l.frustumCulled = false;
     return l;
   }, []);
   useFrame(() => {
-    const p = mission.current.live?.payload, est = p?.selected, near = p?.nearest ?? [];
+    const near = mission.current.live?.payload?.nearest ?? [], st = selState();
     const pos = lines.geometry.getAttribute("position") as THREE.BufferAttribute, col = lines.geometry.getAttribute("color") as THREE.BufferAttribute;
-    if (!est) { lines.geometry.setDrawRange(0, 0); return; }
-    const a = new THREE.Vector3(...eciToScene(est.r_km)), c = new THREE.Color();
-    near.slice(0, 6).forEach((o, i) => {
-      const b = new THREE.Vector3(...eciToScene(o.r_km));
-      pos.setXYZ(2 * i, a.x, a.y, a.z); pos.setXYZ(2 * i + 1, b.x, b.y, b.z);
+    if (!st || !g.current) { lines.geometry.setDrawRange(0, 0); return; }
+    const a = new THREE.Vector3(...eciToScene(st.r)), src = positions(), c = new THREE.Color();
+    g.current.position.copy(a);
+    let k = 0;
+    for (const o of near.slice(0, 6)) {
+      const i = index.get(o.norad_id);
+      if (i == null) continue;
+      pos.setXYZ(k, 0, 0, 0); pos.setXYZ(k + 1, src.getX(i) - a.x, src.getY(i) - a.y, src.getZ(i) - a.z);
       c.set(o.distance_km < 100 ? "#ff5a4f" : o.distance_km < 500 ? "#ffb347" : "#9aa3b8");
-      col.setXYZ(2 * i, c.r, c.g, c.b); col.setXYZ(2 * i + 1, c.r, c.g, c.b);
-    });
+      col.setXYZ(k, c.r, c.g, c.b); col.setXYZ(k + 1, c.r, c.g, c.b); k += 2;
+    }
     pos.needsUpdate = col.needsUpdate = true;
-    lines.geometry.setDrawRange(0, Math.min(6, near.length) * 2);
+    lines.geometry.setDrawRange(0, k);
   });
-  return <primitive object={lines} />;
+  return <group ref={g}><primitive object={lines} /></group>;
+}
+
+/** Local orbit arc through the satellite's CURRENT position: its own state propagated +-10 min (two-body), sampled
+ *  densely near the satellite (quadratic spacing) and drawn relative to it, so the path passes exactly through the model.
+ *  The coarse full-orbit ring (server track, ~180 chords, up to ~1 km sag) is hidden while the camera is near. */
+export function LocalArc({ selState }: { selState: () => { r: Vec3; v: Vec3 } | null }) {
+  const N = 401, SPAN = 600;
+  const g = useRef<THREE.Group>(null);
+  const line = useMemo(() => {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(N * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    const l = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.9 }));
+    l.frustumCulled = false;
+    return l;
+  }, []);
+  useFrame(() => {
+    const st = selState();
+    if (!g.current) return;
+    g.current.visible = !!st;
+    if (!st) return;
+    const c = new THREE.Vector3(...eciToScene(st.r));
+    g.current.position.copy(c);
+    const pos = line.geometry.getAttribute("position") as THREE.BufferAttribute;
+    for (let i = 0; i < N; i++) {
+      const u = (2 * i) / (N - 1) - 1, t = Math.sign(u) * SPAN * u * u;
+      const p = eciToScene(propagate(st.r, st.v, t)[0]);
+      pos.setXYZ(i, p[0] - c.x, p[1] - c.y, p[2] - c.z);
+    }
+    pos.needsUpdate = true;
+  });
+  return <group ref={g}><primitive object={line} /></group>;
 }
 
 /** Screen-space click-to-select: the nearest marker within 12 px of the click becomes the shared live selection. */

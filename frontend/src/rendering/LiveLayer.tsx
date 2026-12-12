@@ -9,7 +9,7 @@ import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import { eciDirToScene, eciToScene, M_PER_UNIT, propagate } from "../simulation/orbit";
 import { MODEL_VISIBLE_KM, markerMaterial } from "./markers";
-import { ClickSelect, GroundTrack, InspectLayer, OrbitRing, ProximityLines } from "./LiveExtras";
+import { ClickSelect, GroundTrack, InspectLayer, LocalArc, OrbitRing, ProximityLines } from "./LiveExtras";
 import type { MissionState, Vec3 } from "../types/mission";
 
 export const LIVE_KEY = "LIVE"; // key of the selected live object in the scene's per-frame state map
@@ -124,12 +124,14 @@ export function LiveLayer({ mission, root, scaleRef }: {
   });
 
   const isIss = selected === 25544;
+  const selState = () => (selIdx >= 0 ? liveObjectState(mission.current, selIdx) : null);
   return (
     <group>
       <primitive object={points} />
       <OrbitRing mission={mission} root={root} />
-      <GroundTrack mission={mission} />
-      <ProximityLines mission={mission} />
+      <GroundTrack mission={mission} selState={selState} />
+      <LocalArc selState={selState} />
+      <ProximityLines mission={mission} selState={selState} index={index} positions={() => points.geometry.getAttribute("position") as THREE.BufferAttribute} />
       <InspectLayer mission={mission} index={index} positions={() => points.geometry.getAttribute("position") as THREE.BufferAttribute} />
       <ClickSelect mission={mission} root={root} positions={() => points.geometry.getAttribute("position") as THREE.BufferAttribute} />
       <group ref={selGroup} visible={false}>

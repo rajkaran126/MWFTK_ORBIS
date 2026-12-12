@@ -1,13 +1,10 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
-import { MissionControls } from "../../components/MissionControls";
 import { useMission } from "../../providers/MissionProvider";
 import { useReadiness } from "../../hooks/useReadiness";
-import { formatSimTime, simUtc } from "../../utils/format";
 import "../../ground-station/gs.css";
 
 export const GS_MODULES = [
-  { path: "presentation", label: "Presentation Mode", icon: "▶" },
   { path: "", label: "Mission Overview", icon: "◎" },
   { path: "live", label: "Live Monitoring", icon: "◉" },
   { path: "cdm", label: "CDM Intelligence", icon: "≡" },
@@ -21,7 +18,7 @@ export const GS_MODULES = [
 
 /** Top status bar — every value is read from the mission connection or /api/ready. */
 function TopBar() {
-  const { connection, stale, session, presence, clock, latencyMs } = useMission();
+  const { connection, stale, session, presence, latencyMs } = useMission();
   const ready = useReadiness();
   const live = connection === "open" && !stale;
   const models = ready && ready !== "error" ? ready.components.models?.status : null;
@@ -32,16 +29,12 @@ function TopBar() {
     <header className="gs-topbar" aria-label="Mission status">
       <div className="tb-title">VYOMA Ground Station</div>
       {item("Session", session?.session_id ?? "—")}
-      {item("Scenario", session?.scenario ? `${session.scenario.scenario_id} · synthetic` : "—")}
       {item("Server", connection === "open" ? (stale ? "stale" : "connected") : connection, live ? "ok" : "bad")}
       {item("Simulator", connection !== "open" ? "unknown" : presence.simulator ? "online" : "offline", connection === "open" && presence.simulator ? "ok" : "warn")}
-      {item("Sim time", clock ? <span className="mono">{formatSimTime(clock.sim_time)}</span> : "—")}
-      {item("UTC (sim)", session?.scenario && clock ? <span className="mono">{simUtc(session.scenario.epoch_utc, clock.sim_time).slice(11)}</span> : "—")}
-      {item("Rate", clock ? (clock.running ? `${clock.time_scale}×` : "paused") : "—")}
       {item("Latency", latencyMs == null ? "N/A" : <span className="mono">{latencyMs.toFixed(1)} ms</span>)}
       {item("Models", models === null ? (ready === "error" ? "unknown" : "…") : models === "ok" ? "ready" : "not available", models === "ok" ? "ok" : "warn")}
       {session?.operating_mode === "live_monitoring" && item("Live UTC", <LiveUtc />, "ok")}
-      {item("Mode", session?.operating_mode === "live_monitoring" ? "Live monitoring" : session?.presentation?.active ? `Presentation · ${session.presentation.state.replace(/_/g, " ").toLowerCase()}` : "Research", session?.presentation?.active ? "warn" : undefined)}
+      {item("Mode", session?.operating_mode === "live_monitoring" ? "Live monitoring" : "Waiting for live catalogue", session?.operating_mode === "live_monitoring" ? "ok" : "warn")}
     </header>
   );
 }
@@ -84,12 +77,11 @@ export function GroundStationLayout() {
             </NavLink>
           ))}
         </nav>
-        <p className="gs-nav-foot">SW-5 · synthetic scenarios · no real spacecraft are commanded</p>
+        <p className="gs-nav-foot">SW-5 · live public data · no real spacecraft are commanded</p>
       </aside>
       <div className="gs-body">
         <TopBar />
         <main className="gs-main"><Outlet /></main>
-        <footer className="gs-dock"><MissionControls /></footer>
       </div>
     </div>
   );

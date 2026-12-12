@@ -2,7 +2,6 @@ import { Route, Routes } from "react-router-dom";
 import { Home } from "./pages/Home/Home";
 import { SpaceSimulator } from "./pages/SpaceSimulator/SpaceSimulator";
 import { StatusBadges } from "./components/StatusBadges";
-import { MissionControls } from "./components/MissionControls";
 import { EventFeed, StateReadout } from "./components/StateReadout";
 import { GroundStationLayout, ModulePlaceholder } from "./pages/GroundStation/GroundStationLayout";
 import { EmptyState, MissionOverview } from "./ground-station/Overview";
@@ -13,7 +12,6 @@ import { Analytics } from "./ground-station/Analytics";
 import { SystemSettings } from "./ground-station/SystemSettings";
 import { DecisionCenter } from "./ground-station/DecisionCenter";
 import { DigitalTwin } from "./ground-station/DigitalTwin";
-import { PresentationMode } from "./ground-station/PresentationMode";
 import { LiveMonitoring } from "./ground-station/LiveMonitoring";
 
 export function App() {
@@ -27,7 +25,6 @@ export function App() {
         <Route path="prediction" element={<PredictionPage />} />
         <Route path="decision" element={<DecisionCenter />} />
         <Route path="digital-twin" element={<DigitalTwin />} />
-        <Route path="presentation" element={<PresentationMode />} />
         <Route path="live" element={<LiveMonitoring />} />
         <Route path="analytics" element={<Analytics />} />
         <Route path="logs" element={<EventLogs />} />

@@ -6,7 +6,6 @@ import { formatSimTime, simUtc } from "../../utils/format";
 import { ErrorBoundary, webglAvailable } from "../../components/ErrorBoundary";
 import "./simulator.css";
 import { Benchmark } from "./Benchmark";
-import { fmtClock, stageElapsed, STAGE_ORDER, STAGE_SCRIPT } from "../../presentation/script";
 
 const R_EARTH = 6378.137;
 const len = (v: number[]) => Math.hypot(v[0], v[1], v[2]);
@@ -18,7 +17,7 @@ export function SpaceSimulator() {
   const mission = useMission();
   const send = useMissionCommand();
   const [mode, setMode] = useState<CameraMode>(canonicalMode(stored("vyoma.cam", "global")));
-  const [q, setQ] = useState(stored("vyoma.quality", "high"));
+  const q = "high"; // one graphics level (the selector was removed)
   const [bench] = useState(() => {
     const u = new URLSearchParams(location.search), sec = Number(u.get("bench"));
     return sec > 0 ? { seconds: Math.min(300, sec), label: (u.get("label") ?? "run").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40) || "run" } : null;
@@ -34,7 +33,6 @@ export function SpaceSimulator() {
   const [gl] = useState(webglAvailable);
 
   useEffect(() => localStorage.setItem("vyoma.cam", mode), [mode]);
-  useEffect(() => localStorage.setItem("vyoma.quality", q), [q]);
   useEffect(() => {
     const id = setInterval(() => setPerf({ ...perfRef.current }), 1000);
     const key = (e: KeyboardEvent) => {
@@ -72,7 +70,6 @@ export function SpaceSimulator() {
         <div className="sim-fallback">WebGL is not available in this browser, so the 3D orbital view cannot render. The mission state below is still live.</div>
       )}
 
-      <PresentationOverlay />
       {bench && <Benchmark seconds={bench.seconds} label={bench.label} quality={q} camera={mode} />}
       <header className="hud hud-tl">
         <Link to="/" className="hud-brand">VYOMA · Space Simulation</Link>
@@ -98,11 +95,6 @@ export function SpaceSimulator() {
         </label>
         <span className="hud-hint">{MODE_HINT[mode] ?? ""}</span>
         <TwinHud />
-        <label className="hud-field">Graphics
-          <select value={q} onChange={(e) => setQ(e.target.value)}>
-            {Object.entries(QUALITY).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-          </select>
-        </label>
         <div className="hud-toggles">
           {(["labels", "trajectories", "velocity", "tca", "uncertainty"] as (keyof Overlays)[]).map((k) => (
             <button key={k} className={overlays[k] ? "on" : ""} onClick={() => toggle(k)} aria-pressed={overlays[k]}>
@@ -151,7 +143,7 @@ export function SpaceSimulator() {
       )}
 
       <footer className="hud hud-br mono">
-        Live UTC from the server · keys 1–5 switch camera
+        Live UTC from the server · keys 1–4 switch camera
       </footer>
     </div>
   );
@@ -172,26 +164,6 @@ function TwinHud() {
       {last && <div className="mono">Executed {last.candidate_id}: miss {last.miss_before_km.toFixed(3)} → {last.miss_after_km.toFixed(3)} km</div>}
       <div className="hud-hint">Dashed: hypothetical candidates (cyan valid · red rejected · bright cyan approved); original orbit in purple. Orbit lines appear when the camera is more than 20 km from the focus.</div>
     </div>
-  );
-}
-
-/** Server-driven presentation caption (stage + discreet timer) and the final reveal. No local stage timers. */
-function PresentationOverlay() {
-  const m = useMission();
-  const p = m.session?.presentation;
-  const [, tick] = useState(0);
-  useEffect(() => { const id = setInterval(() => tick((n) => n + 1), 500); return () => clearInterval(id); }, []);
-  if (!p?.active) return null;
-  const n = STAGE_ORDER.indexOf(p.state) + 1;
-  return (
-    <>
-      <div className="pres-cap" role="status">
-        <span className="pres-cap-n">{n}/{STAGE_ORDER.length}</span> {STAGE_SCRIPT[p.state].title}
-        {p.state === "AWAITING_APPROVAL" && <span className="pres-cap-wait"> · awaiting authorisation at the ground station</span>}
-        <span className="pres-cap-t mono">{fmtClock(stageElapsed(m))}{p.paused ? " · paused" : ""}</span>
-      </div>
-      {p.state === "COMPLETE" && <div className="pres-final-sim"><div>VYOMA</div><span>PREDICT. DECIDE. VALIDATE.</span></div>}
-    </>
   );
 }
 
@@ -230,11 +202,10 @@ const CLASS_NAMES: Record<string, string> = {
 };
 
 const MODE_HINT: Partial<Record<CameraMode, string>> = {
-  global: "Drag to rotate the Earth · wheel zooms toward the cursor · auto-rotates when idle · click a dot to open its satellite",
-  follow: "Drag to orbit the selected satellite · wheel to zoom · click another dot to switch",
+  global: "Drag or two-finger swipe rotates the Earth · pinch / wheel zooms toward the cursor · click a dot to open its satellite",
+  follow: "Drag or two-finger swipe rotates around the satellite (Earth turns behind it) · pinch / wheel zooms · click another dot to switch",
   conjunction: "Shift-click 2–4 dots to inspect their closest approaches · drag / wheel to inspect",
   comparison: "Hypothetical what-if for the inspected pair (Ground Station → Live Monitoring) · never moves a real spacecraft",
-  cinematic: "Automatic shots of the selected satellite",
 };
 
 /** Live UTC clock (the server's live-monitoring sample time, advanced locally between 1 Hz samples). */

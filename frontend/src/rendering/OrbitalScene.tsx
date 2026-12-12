@@ -18,7 +18,6 @@ export type CameraMode = "global" | "network" | "follow" | "conjunction" | "comp
 export const CAMERA_MODES: { id: CameraMode; label: string }[] = [
   { id: "global", label: "Globe" }, { id: "follow", label: "Satellite follow" },
   { id: "conjunction", label: "Conjunction inspection" }, { id: "comparison", label: "Manoeuvre comparison (hypothetical)" },
-  { id: "cinematic", label: "Cinematic" },
 ];
 /** Visual enlargement of spacecraft models per camera mode (1 = true physical size). */
 export const MODEL_SCALE: Record<CameraMode, number> = {
@@ -186,7 +185,7 @@ export const FREE_ZOOM_PRESETS_KM = [0.03, 1, 100, 2000, 30000];
 export function canonicalMode(m: string): CameraMode {
   if (m === "network" || m === "free") return "global";
   if (m === "execution" || m === "live_follow") return "follow";
-  return (["global", "follow", "conjunction", "comparison", "cinematic"].includes(m) ? m : "global") as CameraMode;
+  return (["global", "follow", "conjunction", "comparison"].includes(m) ? m : "global") as CameraMode;
 }
 
 /** Focus point and local frame for the current mode, from the server's authoritative state (no smoothing). */
@@ -231,18 +230,7 @@ function CameraRig({ mode, live, mission, focusRef, scaleRef, root }: {
     const f = rigFrame(mission.current, mission.current.session?.operating_mode === "live_monitoring" ? liveStates(mission.current) : live.current);
     scaleRef.current = 1;
     let shotName: string | null = null;
-    if (mode === "cinematic") {
-      let t = ((performance.now() - t0.current) / 1000) % SHOT_CYCLE, i = 0;
-      while (t >= SHOTS[i].dur) { t -= SHOTS[i].dur; i++; }
-      const shot = SHOTS[i];
-      const fr: Frame = { pv: f.pv, up: f.up, side: f.side, mid: f.mid, midFrame: f.midFrame };
-      focusRef.current.copy(shot.focus === "mid" ? f.mid : f.pr);
-      camera.position.copy(shot.offset(t / shot.dur, fr));
-      camera.up.copy(f.up);
-      camera.lookAt(shot.look ? shot.look(t / shot.dur, fr) : new THREE.Vector3());
-      shotName = shot.name;
-      lastShot.current = i;
-    } else {
+    {
       const km = 1 / 1000;
       // focus follows the authoritative target exactly every frame (no lerp, no lag)
       const focus = mode === "follow" && f.hasPrim ? f.pr : mode === "conjunction" && f.hasPair ? f.mid
@@ -267,7 +255,6 @@ function CameraRig({ mode, live, mission, focusRef, scaleRef, root }: {
     (window as any).__vyomaCam = { mode, cam: camera.position.toArray(), focus: focusRef.current.toArray(), scale: 1, hasPrim: f.hasPrim, shot: shotName,
       freeTarget: mode === "global" ? "earth" : null };
   });
-  if (mode === "cinematic") return null;
   return <RigControls mode={mode} />;
 }
 
@@ -290,6 +277,31 @@ function RigControls({ mode }: { mode: CameraMode }) {
       c.autoRotate = !busy.current && performance.now() - idleSince.current > 4000;
     }
   });
+  // Trackpads: a two-finger swipe arrives as a wheel event and must ROTATE (like God's Eye View / Google Earth);
+  // a pinch arrives as ctrl+wheel and zooms. A notched mouse wheel (integer steps >= 50, no deltaX) still zooms.
+  const { gl } = useThree();
+  useEffect(() => {
+    const el = gl.domElement;
+    const onWheel = (e: WheelEvent) => {
+      const c = ctl.current;
+      if (!c || e.ctrlKey) return; // pinch: OrbitControls zooms
+      const mouseNotch = e.deltaX === 0 && Math.abs(e.deltaY) >= 50 && Number.isInteger(e.deltaY);
+      if (mouseNotch) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      const target = c.target as THREE.Vector3, off = camera.position.clone().sub(target);
+      const d = off.length(), alt = globe ? Math.max(0.02, d - R_E) : d;
+      const k = (globe ? THREE.MathUtils.clamp(alt / d, 0.05, 1) : 1) * 0.004;
+      const sph = new THREE.Spherical().setFromVector3(off.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(camera.up, new THREE.Vector3(0, 1, 0))));
+      sph.theta -= e.deltaX * k; sph.phi = THREE.MathUtils.clamp(sph.phi - e.deltaY * k, 0.01, Math.PI - 0.01);
+      const nOff = new THREE.Vector3().setFromSpherical(sph).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), camera.up));
+      camera.position.copy(target).add(nOff);
+      camera.lookAt(target);
+      busy.current = false; idleSince.current = performance.now();
+      c.update();
+    };
+    el.addEventListener("wheel", onWheel, { passive: false, capture: true });
+    return () => el.removeEventListener("wheel", onWheel, { capture: true } as EventListenerOptions);
+  }, [gl, camera, globe]);
   return <OrbitControls ref={ctl} key={mode} makeDefault target={[0, 0, 0]} enableDamping={false} autoRotateSpeed={0.7}
     onStart={() => { busy.current = true; }} onEnd={() => { busy.current = false; idleSince.current = performance.now(); }}
     minDistance={globe ? R_E * 1.005 : 0.00001} maxDistance={400} screenSpacePanning={!globe} zoomSpeed={3} zoomToCursor={globe} />;
