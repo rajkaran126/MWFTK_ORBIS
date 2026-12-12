@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     vyoma_gemini_model: str = "gemini-3.5-flash-lite"
     vyoma_groq_api_key: str = ""  # LLUVIA fallback (Groq, OpenAI-compatible API). Server-side only
     vyoma_groq_model: str = "openai/gpt-oss-120b"
+    vyoma_openrouter_api_key: str = ""
+    vyoma_openrouter_model: str = "nvidia/nemotron-3-ultra-550b-a55b:free"
     vyoma_link_required: bool = True  # Mission Link pairing for the simulator / ground-station roles (tests: false)
     vyoma_default_mode: str = "live_monitoring"  # the simulator is a live collision monitor; tests use "simulation"
     vyoma_live_autoload: bool = True          # load the catalogue at startup (tests turn this off: no provider calls)

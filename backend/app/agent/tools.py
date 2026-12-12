@@ -72,6 +72,9 @@ DECLARATIONS = [
      "parameters": _obj({"query": {"type": "string", "description": "object name or NORAD number to filter by; empty for all"},
                          "debris_only": {"type": "boolean", "description": "only conjunctions involving debris (default true)"},
                          "limit": {"type": "integer", "description": "1-20, default 8"}})},
+    {"name": "get_website_guide", "kind": "read",
+     "description": "The VYOMA user guide: how to use every page, panel, button and feature of both screens (Simulator and Ground Station), pairing, the assistant, scenarios, a glossary of terms and troubleshooting. Call it for ANY question about the website. Empty topic returns the overview, the getting-started steps and the list of topics.",
+     "parameters": _obj({"topic": {"type": "string", "description": "a few words, e.g. 'pairing', 'run a prediction', 'digital twin', 'what is TCA', 'disconnected'"}})},
     {"name": "select_spacecraft", "kind": "action",
      "description": "Select a catalogued spacecraft on both laptops (live monitoring).",
      "parameters": _obj({"norad_id": {"type": "integer"}}, ["norad_id"])},
@@ -143,6 +146,9 @@ def _read(name, a, monitor):
                 "not_available": ["covariance for current CDMs", "collision probability computed by VYOMA for catalogue objects"]}
     if name == "get_current_conjunctions":
         return _current_conjunctions(a)
+    if name == "get_website_guide":
+        from app.agent.guide import lookup
+        return lookup(str(a.get("topic", "")))
     _need(monitor)
     if name == "get_catalogue":
         lim = a.get("limit", 20)

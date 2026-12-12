@@ -24,10 +24,11 @@ describe("LLUVIA panel", () => {
     render(<LluviaPanel />);
     fireEvent.click(screen.getByRole("button", { name: "LLUVIA assistant" }));
     await waitFor(() => expect(screen.getByText(/online · gemini-test/)).toBeTruthy());
-    fireEvent.change(screen.getByPlaceholderText(/Ask about/), { target: { value: "closest approach?" } });
+    fireEvent.change(screen.getByPlaceholderText(/Ask anything/), { target: { value: "closest approach?" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    await waitFor(() => expect(screen.getByText(/15.27 km/)).toBeTruthy());
-    expect(screen.getByText(/get_closest_approach/)).toBeTruthy();
+    // the answer types in word by word; the tool trace appears once it has finished
+    await waitFor(() => expect(screen.getByText(/get_closest_approach/)).toBeTruthy(), { timeout: 3000 });
+    expect(screen.getByText(/COSMOS 1975 is 15.27 km from HST at TCA\./)).toBeTruthy();
     const chat = f.mock.calls.find(([u]) => String(u).endsWith("/chat"))!;
     expect((chat[1]!.headers as Record<string, string>)["X-Device-Token"]).toBe("dev-1");
     expect(JSON.parse(String(chat[1]!.body)).messages).toEqual([{ role: "user", text: "closest approach?" }]);

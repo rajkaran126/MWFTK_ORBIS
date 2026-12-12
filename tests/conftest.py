@@ -15,3 +15,6 @@ os.environ["VYOMA_GEMINI_API_KEY"] = ""  # tests never call the real Gemini API
 os.environ["VYOMA_GROQ_API_KEY"] = ""  # nor the real Groq API (LLUVIA fallback)
 os.environ["SPACETRACK_IDENTITY"] = ""  # nor Space-Track
 os.environ["SPACETRACK_PASSWORD"] = ""
+os.environ["VYOMA_OPENROUTER_API_KEY"] = ""  # nor OpenRouter
+os.environ["SUPABASE_URL"] = ""  # nor Supabase
+os.environ["SUPABASE_SERVICE_ROLE_KEY"] = ""

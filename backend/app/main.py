@@ -39,7 +39,8 @@ async def lifespan(app: FastAPI):
     app.state.link = MissionLink(op_token, settings.vyoma_link_required)
     from app.agent.lluvia import Lluvia
     app.state.lluvia = Lluvia(settings.vyoma_gemini_api_key, settings.vyoma_gemini_model,
-                              groq_key=settings.vyoma_groq_api_key, groq_model=settings.vyoma_groq_model)
+                              groq_key=settings.vyoma_groq_api_key, groq_model=settings.vyoma_groq_model,
+                              openrouter_key=settings.vyoma_openrouter_api_key, openrouter_model=settings.vyoma_openrouter_model)
     app.state.predictions = get_service()  # loads trained models in a background thread
     from app.core.config import REPO_ROOT
     from app.live.celestrak import CelesTrak
@@ -53,12 +54,21 @@ async def lifespan(app: FastAPI):
         s.live_monitor = app.state.live
         if settings.vyoma_default_mode in ("simulation", "live_monitoring"):
             s.operating_mode = settings.vyoma_default_mode
+    from app.database.supabase import persist_loop, restore
+    from app.database.connection import get_store
+    store = get_store()
+    persist = None
+    if store.configured:
+        await restore(store, app.state.sessions.all())
+        persist = asyncio.create_task(persist_loop(store, app.state.sessions.all()))
     loop = asyncio.create_task(simulation_loop(app, settings.vyoma_state_hz))
     watchdog = asyncio.create_task(link_watchdog(app))
     log.info("VYOMA backend started", extra={"ctx": {"session": settings.vyoma_default_session_id, "state_hz": settings.vyoma_state_hz}})
     yield
     loop.cancel()
     watchdog.cancel()
+    if persist:
+        persist.cancel()
     live_load.cancel()
     await app.state.live.iss.stop()
 

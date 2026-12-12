@@ -140,3 +140,42 @@ def test_gemini_failure_without_groq_is_reported():
     ag = L.Lluvia("k", "gemini-test", httpx.MockTransport(h))
     with pytest.raises(L.LluviaUnavailable, match="Gemini API error 500"):
         asyncio.run(ag.chat([{"role": "user", "text": "x"}], Sess(), None))
+
+
+def test_openrouter_after_gemini_and_groq_fail():
+    seen = []
+
+    def handler(req: httpx.Request):
+        seen.append(req.url.host)
+        if req.url.host == "openrouter.ai":
+            assert req.headers["authorization"] == "Bearer or-key" and json.loads(req.content)["model"] == "or-test:free"
+            return httpx.Response(200, json={"choices": [{"message": {"content": "Answer from OpenRouter."}}]})
+        return httpx.Response(429, json={"error": {"message": "rate limited"}})
+
+    ag = L.Lluvia("k", "gemini-test", httpx.MockTransport(handler), groq_key="g-key", groq_model="groq-test",
+                  openrouter_key="or-key", openrouter_model="or-test:free")
+    assert ag.status()["providers"]["openrouter"] == {"configured": True, "model": "or-test:free", "role": "fallback 2"}
+    out = asyncio.run(ag.chat([{"role": "user", "text": "hi"}], Sess(), None))
+    assert out["provider"] == "openrouter" and seen == ["generativelanguage.googleapis.com", "api.groq.com", "openrouter.ai"]
+    assert "Gemini API error 429" in out["fallback_reason"] and "Groq API error 429" in out["fallback_reason"]
+
+
+def test_website_guide_tool_covers_every_page_and_the_rule_is_fixed():
+    from app.agent.guide import lookup, sections
+    from app.agent.tools import run_tool
+    titles = " ".join(sections())
+    for page in ("Home page", "Pairing", "Simulator screen", "Mission Overview", "Live Monitoring", "CDM Intelligence",
+                 "Current Conjunctions", "AI Risk Prediction", "Decision Center", "Orbital Digital Twin", "Risk Analytics",
+                 "Event Logs", "System Settings", "LLUVIA", "glossary", "Troubleshooting"):
+        assert page in titles, page
+    assert "Pairing the laptops (Mission Link)" in lookup("how do I pair the simulator")["sections"]
+    assert list(lookup("")["sections"]) == ["What VYOMA is", "Getting started (step by step)"]
+    res, ev = run_tool("get_website_guide", {"topic": "digital twin burn"}, None, None)
+    assert ev == [] and "Orbital Digital Twin page" in res["result"]["sections"]
+    assert "get_website_guide" in L.SYSTEM and "simplest language" in L.SYSTEM
+
+
+def test_answers_are_plain_text_without_markdown_marks():
+    from app.agent.lluvia import plain
+    out = plain("### Steps\n1. **Pick** an event, press **Run prediction**.\n* item\n*Remember: simulated.*\nSpeed ($\\Delta v$), `x`, 2 * 3 = 6")
+    assert out == "Steps\n1. Pick an event, press Run prediction.\n- item\nRemember: simulated.\nSpeed (Δv), x, 2 * 3 = 6"

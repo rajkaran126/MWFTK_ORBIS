@@ -103,6 +103,7 @@ class MissionSession:
     predictions: list = field(default_factory=list)  # summaries of genuine model predictions (most recent 20)
     _event_seq: int = 0
     _unsent: list = field(default_factory=list)
+    _persist: list = field(default_factory=list)  # log entries not yet saved to Supabase
     selected_conjunction: str | None = None
     schedule: list[ScheduledAction] = field(default_factory=list)
     events: list[dict] = field(default_factory=list)
@@ -291,6 +292,8 @@ class MissionSession:
         self.events.append(e)
         del self.events[:-2000]
         self._unsent.append(e)
+        self._persist.append(e)
+        del self._persist[:-2000]
         return e
 
     def drain_events(self) -> list[dict]:

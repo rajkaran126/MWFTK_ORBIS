@@ -325,11 +325,27 @@ FENGYUN 1C) and sources are ranked; the published Pc trend gives a display tier 
 rising >= 10x; ELEVATED: Pc >= 1e-4; MONITOR otherwise). The tiers are VYOMA's display rule, not an operational
 standard. LLUVIA can query it with the read-only tool `get_current_conjunctions` (cached data, no network call).
 
-### 6.12 LLUVIA assistant providers
+### 6.12 Saving the mission log (Supabase)
 
-LLUVIA uses Google Gemini (`VYOMA_GEMINI_API_KEY`, default model `gemini-3.5-flash-lite`) and falls back to Groq (`VYOMA_GROQ_API_KEY`, default model `openai/gpt-oss-120b`,
-OpenAI-compatible chat completions) when Gemini fails or is not configured. Both run the same validated tools and rules;
-the answer reports which provider replied. Keys stay on the server.
+The server saves every log entry (predictions, decisions, pairing, LLUVIA, manoeuvres) to Supabase table
+`simulation_events` every 2 s and reloads the last 200 on start, so the Event Log and the Overview survive restarts.
+Set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (the secret key, server side only) in `.env`. Once per project, run
+in the Supabase SQL editor, in order: `supabase/migrations/20261210000000_initial_schema.sql`, then
+`supabase/migrations/20261212000000_lock_down_tables.sql` (enables Row Level Security, so the public key can read or
+write nothing). System Settings shows `database ok` when it works; saving failures are retried and never block the app.
+`DATABASE_URL` (plain PostgreSQL) is only used when Supabase is not set.
+
+### 6.13 LLUVIA assistant providers
+
+LLUVIA uses Google Gemini (`VYOMA_GEMINI_API_KEY`, default model `gemini-3.5-flash-lite`). If Gemini fails or is not
+configured it falls back to Groq (`VYOMA_GROQ_API_KEY`, default `openai/gpt-oss-120b`), then to OpenRouter
+(`VYOMA_OPENROUTER_API_KEY`, default `nvidia/nemotron-3-ultra-550b-a55b:free`; free models can be busy, so any `:free` model that supports tools can replace it); both use OpenAI-compatible chat completions with
+the same validated tools and rules. The answer reports which provider replied. Keys stay on the server.
+
+LLUVIA also answers any question about using the website. Its tool `get_website_guide` reads the matching sections of
+[docs/USER_GUIDE.md](docs/USER_GUIDE.md), a plain-language guide to every page and feature of both screens. A fixed rule
+tells LLUVIA to answer in simple steps and to name buttons exactly as they appear on screen. When a screen changes,
+update the guide too.
 
 ## 7. Machine-learning protocol (why the numbers are trustworthy)
 
