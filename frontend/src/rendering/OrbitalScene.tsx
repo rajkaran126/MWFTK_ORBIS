@@ -383,6 +383,12 @@ const World = memo(function World({ missionRef, mode, freeTarget, freeZoom, qual
     .filter((c) => c.generation === session?.generation && ["validated", "rejected_by_validation", "approved"].includes(c.status))
     .map((c) => ({ id: c.candidate_id, status: c.status, pts: c.trajectory.map((p) => eciToScene(p as Vec3)) })),
   [session?.candidates, session?.generation, liveMode]);
+  // 09H: the counterfactual branch selected on either laptop (server state) is drawn prominently on both
+  const branchCand = session?.counterfactuals?.branches.find((b) => b.branch_id === session?.selected_branch)?.candidate_id ?? null;
+  const branchPts = useMemo(() => {
+    const c = (session?.candidates ?? []).find((x) => x.candidate_id === branchCand);
+    return c ? c.trajectory.map((p) => eciToScene(p as Vec3)) : null;
+  }, [session?.candidates, branchCand]);
 
   return (
     <>
@@ -409,7 +415,8 @@ const World = memo(function World({ missionRef, mode, freeTarget, freeZoom, qual
         ))}{cands.map((c) => (
           <Line key={c.id} points={c.pts} dashed dashSize={0.06} gapSize={0.04} lineWidth={c.status === "approved" ? 2.2 : 1.4} transparent opacity={0.95}
             color={c.status === "approved" ? COLORS.candidateApproved : c.status === "validated" ? COLORS.candidateOk : COLORS.candidateBad} />
-        ))}</TrajVisibility>}
+        ))}{branchPts && <Line points={branchPts} color="#ffffff" lineWidth={3} transparent opacity={0.95} />}</TrajVisibility>}
+        {!liveMode && <SecondaryMarkers mission={missionRef} />}
         {liveMode && <LiveLayer mission={missionRef} root={root} scaleRef={scaleRef} />}
         <ThrusterEffect live={live} scaleRef={scaleRef} primary={meta.find((o) => o.role === "primary")?.object_id} manoeuvres={session?.manoeuvres} />
         {overlays.tca && conj && <TcaMarker conj={conj} showLabel={overlays.labels} layer={layer} earth={root} />}
@@ -538,3 +545,25 @@ export function OrbitalScene({ mission, mode, freeTarget = "primary", freeZoom, 
 }
 
 export { R_E };
+
+/** 09G: screened synthetic secondary objects, at the server's positions (10 Hz), as fixed-size orange-red markers. */
+function SecondaryMarkers({ mission }: { mission: MutableRefObject<MissionState> }) {
+  const pts = useMemo(() => {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(30 * 3), 3));
+    const c = new THREE.Color("#ff8a50");
+    geo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(Array.from({ length: 30 }, () => [c.r, c.g, c.b]).flat()), 3));
+    geo.setAttribute("size", new THREE.BufferAttribute(new Float32Array(30).fill(7), 1));
+    const p = new THREE.Points(geo, markerMaterial());
+    p.frustumCulled = false;
+    return p;
+  }, []);
+  useFrame(() => {
+    const sec = mission.current.secondary ?? [];
+    const pos = pts.geometry.getAttribute("position") as THREE.BufferAttribute;
+    sec.slice(0, 30).forEach((o, i) => { const s = eciToScene(o.r_km); pos.setXYZ(i, s[0], s[1], s[2]); });
+    pos.needsUpdate = true;
+    pts.geometry.setDrawRange(0, Math.min(30, sec.length));
+  });
+  return <primitive object={pts} />;
+}

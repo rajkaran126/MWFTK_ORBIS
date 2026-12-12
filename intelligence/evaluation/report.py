@@ -5,7 +5,8 @@ import json
 
 from intelligence import config as C
 
-NAMES = {"B0": "B0 latest eligible CDM", "B1": "B1 XGBoost", "B2": "B2 GRU", "H": "H hybrid (GRU emb + features → XGBoost)"}
+NAMES = {"B0": "B0 latest eligible CDM", "B1": "B1 XGBoost", "B2": "B2 GRU", "B3": "B3 LSTM", "H": "H hybrid (GRU emb + features → XGBoost)",
+         "RF": "RF random forest", "LR": "LR logistic regression (classification only)"}
 
 
 def _f(x, d=3):
@@ -27,16 +28,27 @@ def write_report() -> str:
                   f"Eligible events (train / val / test): {cov['train']['events_eligible']} / {cov['val']['events_eligible']} / "
                   f"{cov['test']['events_eligible']}; excluded for having no CDM ≥ {H:g} d before TCA: {m['excluded_no_eligible_cdm']}. "
                   f"Selected on validation PR-AUC: **{m['selected_model']}**.", "",
-                  "| Model | MAE | RMSE | MAE (dangerous) | PR-AUC [95% CI] | val PR-AUC | Precision | Recall | F2 | Missed dangerous | False-positive proxy | Brier | Calibration |",
-                  "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+                  "| Model | MAE | RMSE | MAE (dangerous) | ESA score (held-out) | PR-AUC [95% CI] | val PR-AUC | ROC-AUC | Precision | Recall | F2 | Missed dangerous | False-positive proxy | Brier | ECE | Calibration |",
+                  "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
         for n, r in m["results"].items():
             t, v = r["test"], r["val"]
-            c, g = t["classification"], t["regression"]
+            c, g = t["classification"], t["regression"] or {}
             ci = c["pr_auc_ci95"]
-            lines.append(f"| {NAMES[n]} | {_f(g['mae'])} | {_f(g['rmse'])} | {_f(g.get('mae_high_risk'))} | {_f(c['pr_auc'])} "
-                         f"[{_f(ci[0]) if ci else 'n/a'}, {_f(ci[1]) if ci else 'n/a'}] | {_f(v['classification']['pr_auc'])} | "
+            esa = (t.get("esa_score_heldout") or {}).get("score")
+            lines.append(f"| {NAMES.get(n, n)} | {_f(g.get('mae'))} | {_f(g.get('rmse'))} | {_f(g.get('mae_high_risk'))} | {_f(esa)} | {_f(c['pr_auc'])} "
+                         f"[{_f(ci[0]) if ci else 'n/a'}, {_f(ci[1]) if ci else 'n/a'}] | {_f(v['classification']['pr_auc'])} | {_f(c.get('roc_auc_supplementary'))} | "
                          f"{_f(c['precision'])} | {_f(c['recall'])} | {_f(c['f2'])} | {c['missed_dangerous_events']} / {c['positives']} | "
-                         f"{c['false_positive_recommendation_proxy']} | {_f(c['brier'], 4)} | {r['calibration']['chosen']} |")
+                         f"{c['false_positive_recommendation_proxy']} | {_f(c['brier'], 4)} | {_f(c.get('ece'), 4)} | {r['calibration']['chosen']} |")
+        u = m.get("uncertainty")
+        if u:
+            tc = u["test_conformal"]
+            lines += ["", f"**09A uncertainty (test, nominal {tc['nominal']:.0%} interval)** — raw quantile coverage "
+                      f"{_f(u['test_raw_quantiles']['coverage'])}, conformal coverage **{_f(tc['coverage'])}**, mean width {_f(tc['mean_width'], 2)} "
+                      f"log10 units; dangerous events {_f(tc.get('coverage_high_risk'))} (n={tc.get('n_high_risk', 0)}), "
+                      f"low-risk {_f(tc.get('coverage_low_risk'))}; crossing quantiles before fix: {u['crossing_before_fix']}."]
+            types = [k[len("coverage_type_"):] for k in tc if k.startswith("coverage_type_")]
+            if types:
+                lines.append("By secondary object type: " + "; ".join(f"{t} {_f(tc['coverage_type_' + t])} (n={tc['n_type_' + t]})" for t in types) + ".")
         lines.append("")
     lines += ["Notes", "",
               "* The false-positive count is a proxy for unnecessary assessment recommendations on this dataset; it is not a count of real manoeuvres or propellant.",

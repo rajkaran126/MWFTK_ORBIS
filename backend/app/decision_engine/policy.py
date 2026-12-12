@@ -79,7 +79,8 @@ def decide(conjunction: dict | None, prediction: dict | None, models_ready: bool
     else:
         model = {k: prediction.get(k) for k in ("prediction_id", "event_id", "horizon_days", "model_version", "selected_model",
                                                "predicted_final_log10_risk", "danger_probability_calibrated", "flag_dangerous",
-                                               "selected_test_pr_auc", "n_eligible_cdms", "in_sample")}
+                                               "selected_test_pr_auc", "n_eligible_cdms", "in_sample", "uncertainty_lower_log10",
+                                               "uncertainty_upper_log10", "data_completeness", "low_confidence")}
         model["pairing"] = "illustrative — historical CDM event linked to a synthetic scenario"
         reasons.append(_r("model_pairing", "info", f"Linked prediction on historical CDM event {prediction['event_id']} is ILLUSTRATIVE: "
                                                    "the synthetic scenario has no CDM history."))
@@ -96,6 +97,16 @@ def decide(conjunction: dict | None, prediction: dict | None, models_ready: bool
         reasons.append(_r("predicted_risk", "fail" if risky else "pass",
                           f"Predicted final log10 risk {prediction['predicted_final_log10_risk']:.2f} vs threshold {policy.risk_threshold_log10}; "
                           f"calibrated P(dangerous) {prediction['danger_probability_calibrated']:.2f} ({'flagged' if flag else 'not flagged'})."))
+        lo, hi = prediction.get("uncertainty_lower_log10"), prediction.get("uncertainty_upper_log10")
+        if lo is not None and hi is not None:
+            spans = lo < policy.risk_threshold_log10 <= hi
+            reasons.append(_r("prediction_uncertainty", "escalate" if (spans and confident) else "info",
+                              f"90 % interval [{lo:.2f}, {hi:.2f}] log10 "
+                              + ("spans the danger threshold — the point forecast alone cannot settle the outcome."
+                                 if spans else "lies on one side of the danger threshold.")))
+        if prediction.get("low_confidence"):
+            reasons.append(_r("prediction_data_sufficiency", "escalate" if confident else "info",
+                              f"low-confidence input (completeness {prediction.get('data_completeness')})."))
         if good_data and confident:
             model_says = "manoeuvre" if (risky or flag) else "no_action"
             if risky != flag:

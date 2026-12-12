@@ -26,7 +26,7 @@ from app.digital_twin.twin import fingerprint, rtn_to_eci, simulate_candidate
 from app.orbital_physics.collision_probability import collision_probability
 from app.orbital_physics.conjunction import find_tca
 from app.orbital_physics.earth import gmst_rad, jd_from_iso, moon_eci_km, sun_unit_eci
-from app.orbital_physics.twobody import norm, orbital_summary, propagate, sub
+from app.orbital_physics.twobody import add, norm, orbital_summary, propagate, sub
 from app.schemas.mission import Command
 from app.simulation.clock import ALLOWED_SCALES, SimClock
 from app.simulation.scenarios import DEFAULT_SCENARIO, SCENARIOS, Scenario
@@ -37,17 +37,17 @@ ClientRole = Literal["simulator", "ground_station", "home", "observer"]
 OPERATOR_COMMANDS = {"PLAY", "PAUSE", "SET_TIME_SCALE", "LOAD_SCENARIO", "RESET_SCENARIO", "SEEK_SIMULATION", "REQUEST_CAMERA",
                      "ASSESS_DECISION", "SIMULATE_CANDIDATE", "APPROVE_MANOEUVRE", "REJECT_MANOEUVRE",
                      "PAUSE_PRESENTATION", "RESUME_PRESENTATION", "NEXT_PRESENTATION_STAGE", "EXIT_PRESENTATION",
-                     "SET_OPERATING_MODE"}
+                     "SET_OPERATING_MODE", "BUILD_COUNTERFACTUALS"}
 PRESENTATION_COMMANDS = {"PAUSE_PRESENTATION", "RESUME_PRESENTATION", "NEXT_PRESENTATION_STAGE", "EXIT_PRESENTATION"}
 CAMERA_MODES = {"global", "network", "follow", "conjunction", "comparison", "execution", "free", "cinematic", "live_follow"}
 OPERATING_MODES = ("simulation", "live_monitoring")
 # Hypothetical manoeuvre experimentation never touches actual spacecraft monitoring:
-SIMULATION_ONLY = {"SIMULATE_CANDIDATE", "APPROVE_MANOEUVRE", "ASSESS_DECISION"}
-ANY_CONTROL_ROLE = {"SELECT_OBJECT", "SELECT_CONJUNCTION", "LIVE_SELECT"}
+SIMULATION_ONLY = {"SIMULATE_CANDIDATE", "APPROVE_MANOEUVRE", "ASSESS_DECISION", "BUILD_COUNTERFACTUALS"}
+ANY_CONTROL_ROLE = {"SELECT_OBJECT", "SELECT_CONJUNCTION", "LIVE_SELECT", "SELECT_BRANCH"}
 # Defined in the protocol, implemented in later phases. Rejected honestly until then.
 NOT_YET: dict[str, str] = {}  # every protocol command is implemented (START_PRESENTATION is async: websocket layer)
 TRAJECTORY_SAMPLES = 180
-MAX_CANDIDATES = 8
+MAX_CANDIDATES = 24
 
 
 @dataclass
@@ -118,7 +118,15 @@ class MissionSession:
     operating_mode: str = "simulation"
     live_selected: int | None = None
     live_track: list = field(default_factory=list)
+    live_extra: dict = field(default_factory=dict)      # ground track + passes for the selection
+    live_screening: dict | None = None
     live_monitor: object = None
+    # Phase 09 — optimisation report, counterfactual branch set, synchronised branch selection
+    optimization: dict | None = None
+    counterfactuals: dict | None = None
+    selected_branch: str | None = None
+    screening: dict | None = None
+    screen_objects: list = field(default_factory=list)  # flagged synthetic secondary objects (positions broadcast)
 
     # ---------------------------------------------------------------- scenario / physics
     def load_scenario(self, scenario_id: str) -> None:
@@ -134,6 +142,7 @@ class MissionSession:
         self.selected_object = sc.objects[0].object_id
         self.schedule.clear()
         self._invalidate_candidates("scenario loaded")
+        self.screening, self.screen_objects, self.counterfactuals, self.selected_branch, self.optimization = None, [], None, None, None
         self.dv_used_m_s = 0.0
         self._recompute_trajectories()
         self._update_states()
@@ -222,6 +231,10 @@ class MissionSession:
             "objects": [
                 {"object_id": o.object_id, "r_km": [round(c, 4) for c in o.r], "v_km_s": [round(c, 6) for c in o.v]}
                 for o in self.objects.values()
+            ],
+            "secondary_objects": [
+                {"object_id": so["id"], "r_km": [round(c, 3) for c in propagate(so["r0"], so["v0"], self.clock.sim_time)[0]]}
+                for so in self.screen_objects
             ],
         }
 
@@ -323,6 +336,8 @@ class MissionSession:
                                "(hypothetical manoeuvres are kept separate from live spacecraft monitoring)")
         if cmd.type in ("SET_OPERATING_MODE", "LIVE_SELECT"):
             return self._live_command(cmd)
+        if cmd.type in ("BUILD_COUNTERFACTUALS", "SELECT_BRANCH"):
+            return self._branch_command(cmd)
         if cmd.type in PRESENTATION_COMMANDS:
             try:
                 return director.command(self, cmd.type)
@@ -398,7 +413,8 @@ class MissionSession:
             return {"available": False}
         sel = m.entry(self.live_selected) if self.live_selected is not None else None
         out = {"available": True, **m.meta(), "selected": self.live_selected, "selected_entry": sel,
-               "track": self.live_track, "track_provenance": "propagated_estimate (SGP4 forecast of one orbit)"}
+               "track": self.live_track, "track_provenance": "propagated_estimate (SGP4 forecast of one orbit)",
+               **self.live_extra, "screening": self.live_screening}
         if self.operating_mode == "live_monitoring":
             out["entries"] = m.entries
         return out
@@ -425,15 +441,121 @@ class MissionSession:
         # LIVE_SELECT
         nid = p.get("norad_id")
         if nid is None:
-            self.live_selected, self.live_track = None, []
+            self.live_selected, self.live_track, self.live_extra, self.live_screening = None, [], {}, None
         else:
             if not isinstance(nid, int) or m is None or m.entry(nid) is None:
                 raise CommandError(f"unknown catalogue object {nid!r}")
+            from app.core.config import get_settings
+            from app.live.proximity import ground_track, passes
+            st = get_settings()
             self.live_selected, self.live_track = nid, m.track(nid)
+            self.live_extra = {"ground_track": ground_track(m, nid),
+                               "passes": {**passes(m, nid, st.vyoma_ground_station_lat, st.vyoma_ground_station_lon),
+                                          "observer_name": st.vyoma_ground_station_name}}
+            if self.live_screening and self.live_screening.get("selected") != nid:
+                self.live_screening = None
         self.revision += 1
         e = m.entry(nid) if nid is not None and m else None
         self.log("LIVE_SELECTED", f"Live selection: {e['name']} (NORAD {nid})" if e else "Live selection cleared", command_id=cmd.command_id)
-        return [("LIVE_SELECTED", {"selected": self.live_selected, "selected_entry": e, "track": self.live_track})]
+        return [("LIVE_SELECTED", {"selected": self.live_selected, "selected_entry": e, "track": self.live_track, **self.live_extra,
+                                   "screening": self.live_screening})]
+
+    # ---------------------------------------------------------------- Phase 09: optimisation + counterfactual twin
+    def screening_inputs(self, candidate_id: str | None):
+        """Trajectory functions (read-only) for screening: original primary, and optionally a candidate's revised path."""
+        from app.digital_twin.twin import rtn_to_eci
+        prim, _ = self._primary_secondary()
+        paths = {"original": prim.at}
+        if candidate_id:
+            c = self.candidates.get(candidate_id)
+            if c is None or c["generation"] != self.generation:
+                raise CommandError(f"unknown or stale candidate '{candidate_id}'")
+            tb = c["manoeuvre_time_s"]
+            rb, vb = prim.at(tb)
+            v2 = add(vb, rtn_to_eci(rb, vb, tuple(x / 1000 for x in c["delta_v_rtn_m_s"])))
+            paths[candidate_id] = lambda t, tb=tb, rb=rb, v2=v2: prim.at(t) if t < tb else propagate(rb, v2, t - tb)
+        return paths
+
+    def apply_screening(self, results: dict, objs: list, command_id: str | None = None) -> None:
+        flagged_ids = {e["object_id"] for r in results.values() for e in r["events"]}
+        self.screen_objects = [o for o in objs if o["id"] in flagged_ids]
+        self.screening = {"generation": self.generation, "created_at": time.time(), "results": results,
+                          "label": "SYNTHETIC multi-object population — preliminary screening, not a safety guarantee"}
+        for key, r in results.items():
+            if key in self.candidates:
+                self.candidates[key]["secondary_screening"] = {"events": len(r["events"]),
+                                                               "closest_km": min((e["miss_km"] for e in r["events"]), default=None)}
+        self.revision += 1
+        o = results.get("original", {"events": []})
+        self.log("SCREENING_READY", f"Secondary screening: {len(o['events'])} approaches < {o.get('report_threshold_km', 25):g} km on the "
+                 f"original trajectory" + "".join(f"; {k}: {len(v['events'])}" for k, v in results.items() if k != "original"),
+                 command_id=command_id)
+
+    def apply_optimization(self, report: dict, command_id: str | None = None) -> None:
+        """Validate every optimiser proposal independently with the numerical twin; store as hypothetical candidates."""
+        for pr in report["proposals"]:
+            tb, dr, dt, dn = pr["x"]
+            c = self._simulate(round(tb, 3), (round(dr, 5), round(dt, 5), round(dn, 5)), command_id=command_id, origin=f"optimizer:{pr['method']}")
+            pr["candidate_id"], pr["validated_status"] = c["candidate_id"], c["status"]
+            pr["numerical_miss_km"] = c["revised"]["miss_km"]
+        report["generation"] = self.generation
+        report["created_at"] = time.time()
+        self.optimization = report
+        self.revision += 1
+        ok = sum(p["validated_status"] == "validated" for p in report["proposals"])
+        self.log("OPTIMIZATION_READY", f"Optimisation: {len(report['proposals'])} proposals, {ok} validated by the numerical twin "
+                 f"(min |dv| {min((p['dv_m_s'] for p in report['proposals']), default=float('nan')):.3f} m/s)", command_id=command_id)
+
+    def _branch_command(self, cmd: Command) -> list[tuple[str, dict]]:
+        p = cmd.payload
+        if cmd.type == "SELECT_BRANCH":
+            bid = p.get("branch_id")
+            cf = self.counterfactuals
+            if bid is not None and (not cf or bid not in {b["branch_id"] for b in cf["branches"]}):
+                raise CommandError(f"unknown branch '{bid}'")
+            self.selected_branch = bid
+            self.revision += 1
+            return [("BRANCH_SELECTED", {"selected_branch": bid})]
+        ref = self.candidates.get(p.get("candidate_id"))
+        if ref is None:
+            raise CommandError("BUILD_COUNTERFACTUALS needs a reference candidate_id")
+        if ref["generation"] != self.generation:
+            raise CommandError("reference candidate belongs to an older timeline")
+        prim, sec = self._primary_secondary()
+        tb, dv = ref["manoeuvre_time_s"], ref["delta_v_rtn_m_s"]
+        tca = self.conjunction["tca_s"] if self.conjunction else self.scenario.duration_s
+        delayed_t = round(min(tca - 120.0, tb + (tca - tb) / 2), 1)
+        specs = [("delayed", f"same delta-v, burn delayed to T+{delayed_t:.0f}s", delayed_t, dv),
+                 ("reduced", "same burn time, delta-v reduced by 50 %", tb, [x * 0.5 for x in dv])]
+        branches = [{"branch_id": "BR-NONE", "kind": "no_manoeuvre", "label": "No manoeuvre (original trajectory)", "candidate_id": None,
+                     "miss_km": self.conjunction["miss_km"] if self.conjunction else None,
+                     "tca_s": self.conjunction["tca_s"] if self.conjunction else None, "delta_v_m_s": 0.0, "status": "reference",
+                     "collision_probability": (self.conjunction or {}).get("collision_probability")},
+                    {"branch_id": f"BR-{ref['candidate_id']}", "kind": "reference", "label": f"Reference {ref['candidate_id']} ({ref.get('origin', 'operator')})",
+                     "candidate_id": ref["candidate_id"], "miss_km": ref["revised"]["miss_km"], "tca_s": ref["revised"]["tca_s"],
+                     "delta_v_m_s": ref["delta_v_m_s"], "status": ref["status"], "collision_probability": ref["revised"]["collision_probability"]}]
+        for kind, label, t, v in specs:
+            c = self._simulate(t, v, command_id=cmd.command_id, origin=f"counterfactual:{kind}")
+            branches.append({"branch_id": f"BR-{c['candidate_id']}", "kind": kind, "label": label, "candidate_id": c["candidate_id"],
+                             "miss_km": c["revised"]["miss_km"], "tca_s": c["revised"]["tca_s"], "delta_v_m_s": c["delta_v_m_s"],
+                             "status": c["status"], "collision_probability": c["revised"]["collision_probability"]})
+        for kind in ("A", "B"):  # presentation candidates, when present in this generation
+            cid = (self.presentation or {}).get(f"candidate_{kind.lower()}")
+            c = self.candidates.get(cid or "")
+            if c and c["generation"] == self.generation and c["candidate_id"] != ref["candidate_id"]:
+                branches.append({"branch_id": f"BR-{cid}", "kind": f"candidate_{kind}", "label": f"Candidate {kind}", "candidate_id": cid,
+                                 "miss_km": c["revised"]["miss_km"], "tca_s": c["revised"]["tca_s"], "delta_v_m_s": c["delta_v_m_s"],
+                                 "status": c["status"], "collision_probability": c["revised"]["collision_probability"]})
+        self.counterfactuals = {"set_id": f"CF-{uuid.uuid4().hex[:6].upper()}", "generation": self.generation,
+                                "original_state_ref": {"object_id": prim.object_id, "fingerprint": fingerprint(prim), "revision": self.revision},
+                                "assumptions": "Two-body force model for all branches (same as the authoritative state); each branch is an "
+                                               "independent numerical propagation from the same immutable original state.",
+                                "branches": branches, "created_at": time.time()}
+        self.selected_branch = "BR-NONE"
+        self.revision += 1
+        self.log("COUNTERFACTUALS_READY", f"Counterfactual set {self.counterfactuals['set_id']}: {len(branches)} branches "
+                 f"(reference {ref['candidate_id']})", command_id=cmd.command_id)
+        return [("COUNTERFACTUALS_READY", self.decision_state())]
 
     # ---------------------------------------------------------------- Phase 06: decisions, twin, approvals
     def _primary_secondary(self):
@@ -443,7 +565,9 @@ class MissionSession:
 
     def decision_state(self) -> dict:
         return {"decisions": self.decisions[-20:], "candidates": list(self.candidates.values()),
-                "manoeuvres": self.manoeuvres[-20:], "dv_used_m_s": self.dv_used_m_s, "policy": POLICY.to_dict()}
+                "manoeuvres": self.manoeuvres[-20:], "dv_used_m_s": self.dv_used_m_s, "policy": POLICY.to_dict(),
+                "optimization": self.optimization, "counterfactuals": self.counterfactuals, "selected_branch": self.selected_branch,
+                "screening": self.screening}
 
     def _invalidate_candidates(self, why: str) -> None:
         for c in self.candidates.values():
@@ -458,7 +582,7 @@ class MissionSession:
         del self.decisions[:-50]
         return d
 
-    def _simulate(self, burn: float, dv, command_id: str | None = None) -> dict:
+    def _simulate(self, burn: float, dv, command_id: str | None = None, origin: str = "operator") -> dict:
         """Digital-twin candidate on the CURRENT state (the active orbital state is only read)."""
         prim, sec = self._primary_secondary()
         if prim is None or sec is None or self.conjunction is None:
@@ -467,6 +591,7 @@ class MissionSession:
         orig["collision_probability"] = self.conjunction.get("collision_probability")
         cand = simulate_candidate(prim, sec, self.clock.sim_time, self.scenario.duration_s, burn, dv, orig,
                                   self.scenario.covariance, self.dv_used_m_s, self.revision, self.generation)
+        cand["origin"] = origin
         self.candidates[cand["candidate_id"]] = cand
         while len(self.candidates) > MAX_CANDIDATES:
             self.candidates.popitem(last=False)

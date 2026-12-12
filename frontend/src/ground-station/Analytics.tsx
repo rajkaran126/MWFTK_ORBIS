@@ -1,3 +1,4 @@
+import { Phase09Analytics } from "./Phase09Analytics";
 import { formatSimTime } from "../utils/format";
 import { fmtPc, OUTCOME_LABEL, OUTCOME_TONE, STATUS_LABEL, STATUS_TONE } from "./phase06";
 import { useEffect, useMemo, useState } from "react";
@@ -80,6 +81,7 @@ export function Analytics() {
           {hzData.length ? <Plot data={hzData} label="PR-AUC by horizon" height={300} layout={{ xaxis: { title: { text: "Days before TCA" }, autorange: "reversed" }, yaxis: { title: { text: "PR-AUC" }, range: [0, 1] } }} />
             : <p className="muted">Only one horizon has been trained so far.</p>}</section>
       </div>
+      <Phase09Analytics />
       <section className="gs-panel">
         <h2>Prediction history (this session)</h2>
         {!session?.predictions?.length ? <p className="muted">No predictions have been run yet.</p> : (

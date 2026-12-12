@@ -93,3 +93,49 @@ async def publish(app, res: dict) -> None:
                 prediction_id=res["prediction_id"], cdm_event_id=res["event_id"])
     await app.state.hub.broadcast(session, "PREDICTION_READY", s)
     await flush_events(app.state.hub, session)
+
+
+@router.post("/decision/cost-policy")
+async def cost_policy(body: dict):
+    """09B: re-optimise the cost-sensitive thresholds for operator-chosen relative weights.
+    Thresholds are fitted on VALIDATION events; the returned test metrics are measured once on held-out TEST events."""
+    import asyncio
+
+    import numpy as np
+
+    from intelligence import config as C
+    from intelligence.decision import cost_policy as CP
+    try:
+        H = float(body.get("horizon_days", 2.0))
+        w = {k: float((body.get("weights") or {}).get(k, CP.DEFAULT_WEIGHTS[k])) for k in ("fn", "fp", "hr")}
+        cap = float(body.get("review_cap", CP.REVIEW_CAP))
+        assert all(0 <= v <= 1000 for v in w.values()) and sum(w.values()) > 0 and 0 <= cap <= 1
+    except (TypeError, ValueError, AssertionError):
+        raise HTTPException(422, "weights fn/fp/hr must be numbers in [0, 1000]")
+    path = C.MODELS_DIR / f"h{H:g}" / "policy_data.npz"
+    if not path.exists():
+        raise HTTPException(404, f"no policy data for horizon {H:g} d (run scripts/phase09-analysis.py)")
+    d = np.load(path)
+
+    def work():
+        card = json.loads((C.MODELS_DIR / f"h{H:g}" / "model_card.json").read_text())
+        pol = CP.optimise(d["val_p"], d["val_hi"], d["val_suff"], d["val_y"], w, review_cap=cap, baseline_thr=card["thresholds"][card["selected_model"]])
+        suf = d["test_suff"] if pol.get("use_data_sufficiency", True) else np.ones(len(d["test_y"]), bool)
+        dec = CP.decide(d["test_p"], d["test_hi"], suf, pol["t_alert"], pol["t_clear"], pol["use_uncertainty"])
+        pol["test"] = CP.evaluate(dec, d["test_y"], w)
+        card = json.loads((C.MODELS_DIR / f"h{H:g}" / "model_card.json").read_text())
+        sel = card["selected_model"]
+        pol["baseline_fixed_threshold_test"] = CP.baseline_fixed(d["test_p"], d["test_y"], card["thresholds"][sel], w)
+        pol.update({"weights": w, "horizon_days": H, "model": sel})
+        return pol
+    return await asyncio.to_thread(work)
+
+
+@router.get("/analysis/phase09")
+async def phase09_results():
+    """Stored results of scripts/phase09-analysis.py (measured on held-out test events)."""
+    from intelligence import config as C
+    p = C.ROOT / "docs" / "data" / "phase09_results.json"
+    if not p.exists():
+        raise HTTPException(404, "Phase 09 analysis has not been run (scripts/phase09-analysis.py)")
+    return json.loads(p.read_text())

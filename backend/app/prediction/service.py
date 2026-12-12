@@ -103,7 +103,11 @@ def summary(res: dict) -> dict:
     return {"prediction_id": res["prediction_id"], "created_at": res["created_at"], "event_id": res["event_id"],
             "horizon_days": res["horizon_days"], "split": res["split"], "in_sample": res["in_sample"],
             "selected_model": res["selected_model"], "model_version": res["model_version"],
-            "predicted_final_log10_risk": sel["predicted_final_log10_risk"],
+            "predicted_final_log10_risk": res.get("point_forecast_log10", sel["predicted_final_log10_risk"]),
+            "uncertainty_lower_log10": (res.get("uncertainty") or {}).get("lower_log10"),
+            "uncertainty_upper_log10": (res.get("uncertainty") or {}).get("upper_log10"),
+            "data_completeness": (res.get("data_quality") or {}).get("completeness"),
+            "low_confidence": (res.get("data_quality") or {}).get("low_confidence"),
             "danger_probability_calibrated": sel["danger_probability_calibrated"], "flag_dangerous": sel["flag_dangerous"],
             "selected_test_pr_auc": sel["test_pr_auc"], "n_eligible_cdms": res["n_eligible_cdms"],
             "retrospective_final_log10_risk": res["retrospective"]["final_reported_log10_risk"]}

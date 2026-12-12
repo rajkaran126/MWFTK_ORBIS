@@ -3,6 +3,7 @@ import { useMission, useMissionCommand } from "../providers/MissionProvider";
 import type { Candidate } from "../types/mission";
 import { formatSimTime } from "../utils/format";
 import { fmtPc, PC_UNAVAILABLE, STATUS_LABEL, STATUS_TONE } from "./phase06";
+import { TwinIntelligence } from "./TwinIntelligence";
 
 // Demonstration presets (burn offset from the current sim time, delta-v in the primary's RTN frame, m/s).
 // Outcomes are NOT hard-coded: every preset is propagated and validated by the server like any custom candidate.
@@ -124,6 +125,8 @@ export function DigitalTwin() {
             </div>))}
           {c.status === "rejected_by_validation" && <div className="panel-tools"><button className="btn" onClick={() => reject(c)}>Dismiss (record operator rejection)</button></div>}
         </section>))}
+
+      <TwinIntelligence />
 
       <section className="gs-panel">
         <h2>Simulated execution history</h2>

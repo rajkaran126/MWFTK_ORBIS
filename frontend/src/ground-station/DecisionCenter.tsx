@@ -4,6 +4,7 @@ import { useMission, useMissionCommand } from "../providers/MissionProvider";
 import { formatSimTime } from "../utils/format";
 import { api, type Prediction } from "./api";
 import { ShapBars } from "./Prediction";
+import { CostPolicyPanel } from "./CostPolicyPanel";
 import { fmtPc, OUTCOME_LABEL, OUTCOME_TONE, PC_UNAVAILABLE } from "./phase06";
 
 /** Intelligent Decision Center: MANOEUVRE ASSESSMENT / NO MANOEUVRE / HUMAN REVIEW (recommendation only). */
@@ -116,6 +117,7 @@ export function DecisionCenter() {
               : <p className="muted small">The selected model ({full.selected_model}) is not tree-based, so TreeSHAP is not available; see the X-ray scan on the AI Risk Prediction page for GRU attributions.</p>}
           </section>
 
+          <CostPolicyPanel />
           <section className="gs-panel">
             <h2>Mission decision policy</h2>
             <dl className="kv kv-cols">{Object.entries(d.policy).map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd className="mono">{String(v)}</dd></Fragment>)}</dl>

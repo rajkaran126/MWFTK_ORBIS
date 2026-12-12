@@ -9,14 +9,16 @@ export type ServerEventType =
   | "CANDIDATE_VALIDATED" | "MANOEUVRE_AUTHORISED" | "MANOEUVRE_EXECUTED" | "PRESENTATION_STAGE_CHANGED"
   | "SIMULATION_RESET" | "COMMAND_ACK" | "COMMAND_REJECTED" | "HEARTBEAT" | "ERROR"
   | "CAMERA_REQUESTED" | "EVENT_LOGGED" | "MANOEUVRE_REJECTED"
-  | "MODE_CHANGED" | "LIVE_CATALOGUE" | "LIVE_STATE" | "LIVE_SELECTED" | "UI_NAVIGATE"; // VYOMA additions
+  | "MODE_CHANGED" | "LIVE_CATALOGUE" | "LIVE_STATE" | "LIVE_SELECTED" | "UI_NAVIGATE"
+  | "OPTIMIZATION_READY" | "COUNTERFACTUALS_READY" | "BRANCH_SELECTED" | "SCREENING_READY" | "LIVE_SCREENING"; // VYOMA additions
 
 export type CommandType =
   | "PLAY" | "PAUSE" | "SET_TIME_SCALE" | "LOAD_SCENARIO" | "RESET_SCENARIO" | "SEEK_SIMULATION"
   | "SELECT_OBJECT" | "SELECT_CONJUNCTION" | "RUN_PREDICTION" | "SIMULATE_CANDIDATE" | "APPROVE_MANOEUVRE"
   | "REJECT_MANOEUVRE" | "START_PRESENTATION" | "PAUSE_PRESENTATION" | "RESUME_PRESENTATION"
   | "NEXT_PRESENTATION_STAGE" | "REQUEST_CAMERA" | "ASSESS_DECISION" | "EXIT_PRESENTATION"
-  | "SET_OPERATING_MODE" | "LIVE_SELECT" | "LIVE_REFRESH";
+  | "SET_OPERATING_MODE" | "LIVE_SELECT" | "LIVE_REFRESH"
+  | "OPTIMIZE_MANOEUVRE" | "BUILD_COUNTERFACTUALS" | "SELECT_BRANCH" | "RUN_SCREENING" | "LIVE_SCREEN";
 
 export const TIME_SCALES = [1, 10, 60, 600, 3600] as const;
 
@@ -114,6 +116,16 @@ export interface LiveMeta {
   freshness?: Record<string, number>; freshness_rule?: string; feeds?: LiveFeed[]; provider?: { throttled_until: number | null; feeds_on_hold: Record<string, number> };
   loaded_at?: number | null; loading?: boolean; attribution?: { source: string; use: string; terms: string }[];
   selected?: number | null; selected_entry?: LiveEntry | null; track?: Vec3[]; track_provenance?: string; entries?: LiveEntry[];
+  ground_track?: [number, number][];
+  passes?: { observer: { lat_deg: number; lon_deg: number }; observer_name?: string; min_elevation_deg: number; window_hours: number; method: string;
+    passes: { rise_utc: string; peak_utc: string; set_utc: string; max_elevation_deg: number; duration_s: number; satellite_sunlit_at_peak: boolean | null }[] };
+  screening?: LiveScreening | null;
+}
+export interface NearObject { norad_id: number; name: string; class: string; distance_km: number; relative_speed_km_s: number; r_km: Vec3 }
+export interface LiveScreening {
+  selected: number; window_hours: number; step_s: number; report_threshold_km: number; population: number; computed_utc: string; seconds: number;
+  method: string; disclaimer: string; co_located: { norad_id: number; name: string; max_separation_km: number }[];
+  events: { norad_id: number; name: string; class: string; tca_utc: string; miss_km: number; element_ages_days: number[] }[];
 }
 export interface LiveEstimate {
   norad_id: number; name: string; utc: string; provenance: "propagated_estimate"; r_km: Vec3; v_km_s: Vec3; frame: string;
@@ -126,7 +138,7 @@ export interface IssTelemetry {
 }
 export interface LiveStatePayload {
   utc: string; unix: number; catalogue_version: string; gmst_rad: number; sun_eci: Vec3; moon_eci_km: Vec3; provenance: string; method: string;
-  r_km: (number | null)[]; v_km_s: (number | null)[]; selected: LiveEstimate | null; iss_telemetry: IssTelemetry;
+  r_km: (number | null)[]; v_km_s: (number | null)[]; selected: LiveEstimate | null; iss_telemetry: IssTelemetry; nearest?: NearObject[];
 }
 export interface DecisionState {
   decisions: Decision[]; candidates: Candidate[]; manoeuvres: ManoeuvreRecord[]; dv_used_m_s: number; policy: Record<string, number | boolean>;
@@ -150,6 +162,8 @@ export interface SessionSnapshot {
   events: MissionEvent[];
   presentation?: Presentation;
   operating_mode?: OperatingMode; live?: LiveMeta;
+  optimization?: unknown; counterfactuals?: { branches: { branch_id: string; candidate_id: string | null; kind: string }[] } | null;
+  selected_branch?: string | null; screening?: unknown;
   decisions?: Decision[]; candidates?: Candidate[]; manoeuvres?: ManoeuvreRecord[]; dv_used_m_s?: number; policy?: Record<string, number | boolean>;
   gmst_rad?: number;
   sun_eci?: Vec3;
@@ -178,5 +192,6 @@ export interface MissionState {
   lastCommand: CommandResult | null;
   presentationAt?: number | null;
   live?: { payload: LiveStatePayload; receivedAt: number; prev?: LiveStatePayload } | null; // authoritative SGP4 samples (1 Hz)
-  navigate?: { page: string; at: number } | null; // performance.now() when the presentation state last arrived (local stage-timer extrapolation)
+  navigate?: { page: string; at: number } | null;
+  secondary?: { object_id: string; r_km: Vec3 }[]; // screened synthetic secondary objects (server positions) // performance.now() when the presentation state last arrived (local stage-timer extrapolation)
 }

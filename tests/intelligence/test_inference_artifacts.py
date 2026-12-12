@@ -19,10 +19,14 @@ def test_prediction_is_deterministic_and_gated(engine):
     assert a["models"]["B1"]["predicted_final_log10_risk"] == b["models"]["B1"]["predicted_final_log10_risk"]
     assert all(t >= 2.0 for t in a["eligible_time_to_tca"])
     assert a["n_eligible_cdms"] == len(a["xray"]["attribution"]) == len(a["xray"]["hidden_states"])
-    assert set(a["models"]) == {"B0", "B1", "B2", "H"}
+    assert set(a["models"]) == {"B0", "B1", "B2", "B3", "H", "RF", "LR"}
     for m in a["models"].values():
         assert 0.0 <= m["danger_probability_calibrated"] <= 1.0
-        assert m["predicted_final_log10_risk"] >= C.REG_FLOOR
+        assert m["predicted_final_log10_risk"] is None or m["predicted_final_log10_risk"] >= C.REG_FLOOR
+    u = a["uncertainty"]
+    assert u["lower_log10"] <= u["median_log10"] <= u["upper_log10"] and 0.85 <= u["measured_test_coverage"] <= 1.0
+    assert 0.0 <= a["data_quality"]["completeness"] <= 1.0 and set(a["shadow"]["flags"]) == set(a["models"])
+    assert a["explanation"]["explains_model"] in ("B1", "H")
 
 
 def test_final_cdm_is_not_an_input(engine):

@@ -1,8 +1,10 @@
-"""Numerical state propagation with SciPy (used for hypothetical manoeuvre assessment).
+"""Numerical state propagation with SciPy (Cowell's method: direct integration of the equations of motion).
 
-Force model: central-body gravity, optionally plus the J2 zonal harmonic (Earth oblateness).
-Integrator: DOP853 (8th-order Runge-Kutta), rtol 1e-11, atol 1e-9 km. Validated against the analytic
-two-body solution and the analytic J2 nodal-regression rate (tests/physics).
+Frame: ECI (J2000 axes); units km, km/s, s. Constants: MU_EARTH 398600.4418 km^3/s^2, R_EARTH 6378.137 km, J2 1.08262668e-3.
+Force models: "two_body" (central gravity) or "j2" (central gravity + J2 zonal harmonic). No drag, SRP or third bodies.
+Integrators: DOP853 (default, 8th-order Dormand-Prince, rtol 1e-11, atol 1e-9 km) and RK45 (comparison).
+Validated against the analytic two-body solution, the analytic J2 nodal-regression rate and a tolerance-convergence
+study (tests/physics). Time is simulation seconds: results never depend on rendering frame rate.
 """
 from __future__ import annotations
 
@@ -40,3 +42,22 @@ def propagate_numeric(r0, v0, dt: float, j2: bool = False, samples: int = 0):
     yf = sol.y[:, -1]
     track = (sol.t, sol.y[:3].T) if samples else None
     return tuple(yf[:3]), tuple(yf[3:]), track
+
+
+def integrate(r0, v0, t0: float, t1: float, force: str = "two_body", method: str = "DOP853", rtol: float = 1e-11,
+              atol: float = 1e-9):
+    """Dense Cowell solution on [t0, t1]; returns a callable t -> (r, v). Raises on integrator failure."""
+    if force not in ("two_body", "j2") or method not in ("DOP853", "RK45"):
+        raise ValueError("force must be two_body|j2 and method DOP853|RK45")
+    y0 = np.array([*r0, *v0], dtype=float)
+    if t1 <= t0:
+        return lambda t: (tuple(y0[:3]), tuple(y0[3:]))
+    sol = solve_ivp(_rhs(force == "j2"), (t0, t1), y0, method=method, rtol=rtol, atol=atol, dense_output=True)
+    if not sol.success:
+        raise ArithmeticError(f"integration failed: {sol.message}")
+
+    def state(t: float):
+        y = sol.sol(min(max(t, t0), t1))
+        return tuple(y[:3]), tuple(y[3:])
+    state.nfev = sol.nfev  # type: ignore[attr-defined]
+    return state

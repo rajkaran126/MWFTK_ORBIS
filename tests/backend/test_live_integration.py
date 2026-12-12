@@ -260,3 +260,18 @@ def test_two_clients_share_live_states_and_actions_need_token(tmp_path):
         assert first(sim, "LIVE_SELECTED")["payload"]["selected"] == 25544
         assert first(sim, "CAMERA_REQUESTED")["payload"]["mode"] == "live_follow"
         sim.__exit__(None, None, None); gs.__exit__(None, None, None)
+
+
+def test_proximity_excludes_docked_objects_and_finds_planted_approach(tmp_path):
+    from app.live import proximity as P
+    m = monitor(tmp_path)
+    m.compute()
+    near = P.nearest(m, 25544)
+    assert all(o["distance_km"] >= 0.5 for o in near)  # fixture objects share elements with "ISS": co-located, skipped
+    u = P.upcoming(m, 25544, hours=2.0, step=60.0)
+    assert {c["norad_id"] for c in u["co_located"]} == {5, 44000, 48859, 99990} and u["events"] == []
+    assert "No covariance" in u["disclaimer"]
+    ps = P.passes(m, 5, 13.0, 77.5, hours=24.0)
+    for p in ps["passes"]:
+        assert p["rise_utc"] < p["peak_utc"] < p["set_utc"] and p["max_elevation_deg"] >= ps["min_elevation_deg"]
+    assert len(P.ground_track(m, 5)) > 100

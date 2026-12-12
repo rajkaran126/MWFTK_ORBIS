@@ -88,6 +88,6 @@ def test_trained_artifacts_match_the_feature_code():
     for h, v in reg["horizons"].items():
         card = json.loads((C.MODELS_DIR / v["path"] / "model_card.json").read_text())
         assert card["seq_columns"] == list(SEQ_COLS), f"horizon {h}: sequence schema drifted"
-        assert card["selected_model"] in ("B0", "B1", "B2", "H")
-        for name in ("b1_reg.json", "b1_cls.json", "h_reg.json", "h_cls.json", "gru.pt"):
+        assert card["selected_model"] in ("B0", "B1", "B2", "B3", "H", "RF", "LR")
+        for name in ("b1_reg.json", "b1_cls.json", "h_reg.json", "h_cls.json", "gru.pt", "lstm.pt", "classic.joblib", "quantile.json"):
             assert (C.MODELS_DIR / v["path"] / name).exists()

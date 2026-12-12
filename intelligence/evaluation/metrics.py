@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import numpy as np
-from sklearn.metrics import average_precision_score, brier_score_loss
+from sklearn.metrics import average_precision_score, brier_score_loss, roc_auc_score
 
 
 def regression(y_true, y_pred, high_mask):
@@ -36,6 +36,8 @@ def classification(y, score_raw, p_cal, threshold, seed=0, n_boot=1000):
         "missed_dangerous_events": fn,
         "false_positive_recommendation_proxy": fp,
         "brier": float(brier_score_loss(y, p_cal)),
+        "ece": expected_calibration_error(y, p_cal),
+        "roc_auc_supplementary": float(roc_auc_score(y, score_raw)) if 0 < y.sum() < len(y) else float("nan"),
         "positives": int(y.sum()), "n": int(len(y)),
     }
 
@@ -48,3 +50,30 @@ def reliability(y, p, bins=10):
         if m.any():
             out.append({"bin": [float(lo), float(hi)], "mean_predicted": float(p[m].mean()), "observed_rate": float(np.asarray(y)[m].mean()), "count": int(m.sum())})
     return out
+
+
+def expected_calibration_error(y, p, bins=10) -> float:
+    """ECE: sum over equal-width bins of |observed rate - mean predicted| weighted by the bin's share of events."""
+    y, p = np.asarray(y, dtype=float), np.asarray(p, dtype=float)
+    edges = np.linspace(0, 1, bins + 1)
+    ece = 0.0
+    for lo, hi in zip(edges[:-1], edges[1:]):
+        m = (p >= lo) & (p < hi) if hi < 1 else (p >= lo) & (p <= hi)
+        if m.any():
+            ece += m.mean() * abs(y[m].mean() - p[m].mean())
+    return float(ece)
+
+
+def esa_score(y_true_log, y_pred_log, threshold=-6.0, floor=-6.001) -> dict:
+    """Official ESA Kelvins Collision Avoidance Challenge metric: L = MSE_HR / F2 (lower is better).
+    F2 classifies true and predicted final log10 risk at >= -6; MSE_HR is the mean squared error over events whose
+    TRUE final risk is high, with predictions clipped at the -6.001 floor. Computed here on VYOMA's held-out split
+    (the challenge's own test set is not public), so values are NOT comparable to the leaderboard."""
+    yt, yp = np.asarray(y_true_log, dtype=float), np.maximum(np.asarray(y_pred_log, dtype=float), floor)
+    t, pr = yt >= threshold, yp >= threshold
+    tp, fp, fn = int((t & pr).sum()), int((~t & pr).sum()), int((t & ~pr).sum())
+    prec = tp / (tp + fp) if tp + fp else 0.0
+    rec = tp / (tp + fn) if tp + fn else 0.0
+    f2 = 5 * prec * rec / (4 * prec + rec) if prec + rec else 0.0
+    mse_hr = float(((yp[t] - yt[t]) ** 2).mean()) if t.any() else float("nan")
+    return {"mse_hr": mse_hr, "f2_regression_threshold": f2, "score": (mse_hr / f2) if f2 > 0 else float("inf")}

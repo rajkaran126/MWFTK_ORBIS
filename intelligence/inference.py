@@ -16,11 +16,14 @@ import xgboost as xgb
 
 from intelligence import config as C
 from intelligence.calibration.calibrate import Calibrator
-from intelligence.deep_learning.gru import CdmGRU, predict_gru, xray
+from intelligence.deep_learning.gru import CdmGRU, CdmLSTM, predict_gru, xray
+from intelligence.uncertainty import quantile as UQ
 from intelligence.feature_engineering.features import SEQ_COLS, SeqScaler, add_derived, event_features
 from intelligence.machine_learning.xgb import contributions
 
-MODEL_LABELS = {"B0": "Latest eligible CDM (baseline)", "B1": "XGBoost", "B2": "GRU", "H": "Hybrid GRU + XGBoost"}
+MODEL_LABELS = {"B0": "Latest eligible CDM (baseline)", "B1": "XGBoost", "B2": "GRU", "B3": "LSTM", "H": "Hybrid GRU + XGBoost",
+                "RF": "Random forest", "LR": "Logistic regression (classification only)"}
+LOW_COMPLETENESS, MIN_CDMS, WIDE_INTERVAL = 0.8, 3, 2.0  # data-sufficiency warnings (interval width in log10 units)
 
 
 class InsufficientData(ValueError):
@@ -42,6 +45,25 @@ class _Horizon:
         self.gru = CdmGRU(len(self.card["seq_columns"]), self.card["gru_hidden"])
         self.gru.load_state_dict(torch.load(d / "gru.pt", weights_only=True))
         self.gru.eval()
+        # Optional artifacts (added by the continuation retraining; older registries simply lack them)
+        self.lstm = None
+        if (d / "lstm.pt").exists():
+            self.lstm = CdmLSTM(len(self.card["seq_columns"]), self.card["gru_hidden"])
+            self.lstm.load_state_dict(torch.load(d / "lstm.pt", weights_only=True))
+            self.lstm.eval()
+        self.classic = None
+        if (d / "classic.joblib").exists():
+            import joblib
+            self.classic = joblib.load(d / "classic.joblib")
+        self.policy = json.loads((d / "policy.json").read_text()) if (d / "policy.json").exists() else None
+        self.novelty = None
+        if (d / "drift.joblib").exists():
+            import joblib
+            self.novelty = joblib.load(d / "drift.joblib")
+        self.quantile = None
+        if (d / "quantile.json").exists() and self.card.get("uncertainty"):
+            self.quantile = xgb.XGBRegressor()
+            self.quantile.load_model(d / "quantile.json")
 
 
 class Engine:
@@ -99,27 +121,90 @@ class Engine:
             out["B2"] = (max(float(pr[0]), C.REG_FLOOR), float(pc[0]))
             xh = np.hstack([x, emb])
             out["H"] = (max(float(hz.models["h_reg"].predict(xh)[0]), C.REG_FLOOR), float(hz.models["h_cls"].predict_proba(xh)[0, 1]))
+            if hz.lstm is not None:
+                lr_, lc_, _ = predict_gru(hz.lstm, [seq])
+                out["B3"] = (max(float(lr_[0]), C.REG_FLOOR), float(lc_[0]))
+            if hz.classic is not None:
+                out["RF"] = (max(float(hz.classic["rf_reg"].predict(x)[0]), C.REG_FLOOR), float(hz.classic["rf_cls"].predict_proba(x)[0, 1]))
+                out["LR"] = (None, float(hz.classic["lr_cls"].predict_proba(x)[0, 1]))
+            uncertainty = None
+            if hz.quantile is not None:
+                u = hz.card["uncertainty"]
+                fl = u.get("floor", C.RISK_FLOOR)
+                q = UQ.predict_quantiles(hz.quantile, x, fl)
+                lo, med, hi = UQ.interval(q, u["conformal_q"], fl)
+                uncertainty = {"lower_log10": float(lo[0]), "median_log10": float(med[0]), "upper_log10": float(hi[0]),
+                               "nominal_coverage": UQ.NOMINAL, "measured_test_coverage": u["test_conformal"]["coverage"],
+                               "method": u["method"], "model_version": f"vyoma-q-h{horizon:g}",
+                               "note": "Statistical interval for the FINAL REPORTED log10 risk (unclipped; -30 = reported risk 0). "
+                                       "It is not a physical collision probability."}
             scan = xray(hz.gru, seq)
             sel = hz.card["selected_model"]
-            explain = None
-            if sel in ("B1", "H"):
-                Xe = x if sel == "B1" else xh
-                names = hz.features + ([f"emb_{i}" for i in range(emb.shape[1])] if sel == "H" else [])
-                contrib = contributions(hz.models["b1_reg" if sel == "B1" else "h_reg"], Xe)[0]
-                pairs = sorted(zip(names, contrib[:-1], Xe[0]), key=lambda t: -abs(t[1]))[:10]
+            # Exact TreeSHAP for the selected model when it is tree-based XGBoost; otherwise for B1 XGBoost, labelled so.
+            ex = sel if sel in ("B1", "H") else "B1"
+            Xe = x if ex == "B1" else xh
+            names = hz.features + ([f"emb_{i}" for i in range(emb.shape[1])] if ex == "H" else [])
+            contrib = contributions(hz.models["b1_reg" if ex == "B1" else "h_reg"], Xe)[0]
+            pairs = sorted(zip(names, contrib[:-1], Xe[0]), key=lambda t: -abs(t[1]))[:10]
+            if True:
                 explain = {"target": "predicted final log10 risk (regression model)", "bias": float(contrib[-1]),
+                           "explains_model": ex, "matches_selected_model": ex == sel,
                            "top": [{"feature": n, "contribution": float(c), "value": None if np.isnan(v) else float(v),
                                     "kind": "learned GRU embedding" if n.startswith("emb_") else "engineered from eligible CDMs"}
                                    for n, c, v in pairs]}
         models = {}
         for n, (reg, score) in out.items():
+            if n not in hz.cal:
+                continue
             p = float(hz.cal[n](np.array([score]))[0])
-            models[n] = {"label": MODEL_LABELS[n], "predicted_final_log10_risk": float(reg), "raw_score": float(score),
+            models[n] = {"label": MODEL_LABELS[n], "predicted_final_log10_risk": None if reg is None else float(reg), "raw_score": float(score),
                          "danger_probability_calibrated": p, "threshold": hz.thr[n], "flag_dangerous": p >= hz.thr[n],
                          "calibration_method": hz.cal[n].method,
                          "test_pr_auc": hz.card["results"][n]["test"]["classification"]["pr_auc"]}
         r = self.events.loc[event_id]
+        vals = elig[[c for c in SEQ_COLS if c in elig.columns]].astype(float)
+        completeness = float(vals.notna().to_numpy().mean()) if vals.size else 0.0
+        warnings = []
+        if len(elig) < MIN_CDMS:
+            warnings.append(f"only {len(elig)} eligible CDM(s) (< {MIN_CDMS})")
+        if completeness < LOW_COMPLETENESS:
+            warnings.append(f"input completeness {completeness:.0%} (< {LOW_COMPLETENESS:.0%})")
+        if uncertainty and uncertainty["upper_log10"] - uncertainty["lower_log10"] > WIDE_INTERVAL:
+            warnings.append(f"wide uncertainty interval ({uncertainty['upper_log10'] - uncertainty['lower_log10']:.1f} log10 units)")
+        selm = models[sel]
+        point = selm["predicted_final_log10_risk"]
+        point_src = sel
+        if point is None and uncertainty:  # classification-only selected model: use the quantile median, labelled
+            point, point_src = uncertainty["median_log10"], "quantile median (selected model has no regression head)"
+        novel = None
+        if hz.novelty is not None:
+            sc_, fl_ = hz.novelty.score(x)
+            novel = {"anomaly_score": float(sc_[0]), "novel": bool(fl_[0]),
+                     "note": "Isolation Forest vs training features; novelty is a review signal, not proof of error."}
+            if fl_[0]:
+                warnings.append("inputs unlike the training distribution (Isolation Forest)")
+        shadow_flags = {n: m["flag_dangerous"] for n, m in models.items()}
+        shadow = {"flags": shadow_flags, "agree": len(set(shadow_flags.values())) == 1,
+                  "flagged_by": sorted(n for n, f in shadow_flags.items() if f),
+                  "note": "Shadow mode: every model run on the identical eligible observations; nothing changes mission state."}
+        cost = None
+        if hz.policy and uncertainty:
+            from intelligence.decision import cost_policy as CP
+            pol = hz.policy
+            p_sel = models[sel]["danger_probability_calibrated"]
+            d = int(CP.decide(np.array([p_sel]), np.array([uncertainty["upper_log10"]]),
+                              np.array([(len(elig) >= MIN_CDMS and completeness >= LOW_COMPLETENESS) or not pol.get("use_data_sufficiency", True)]),
+                              pol["t_alert"], pol["t_clear"], pol["use_uncertainty"])[0])
+            cost = {"outcome": ("NO_MANOEUVRE", "MANOEUVRE_ASSESSMENT", "HUMAN_REVIEW")[d], "t_alert": pol["t_alert"],
+                    "t_clear": pol["t_clear"], "use_uncertainty": pol["use_uncertainty"], "weights": CP.DEFAULT_WEIGHTS,
+                    "test_metrics": pol["test"], "note": "Thresholds optimised on validation events for the stated relative weights."}
+        data_quality = {"n_eligible_cdms": int(len(elig)), "completeness": round(completeness, 4), "novelty": novel,
+                        "latest_eligible_time_to_tca_days": float(elig["time_to_tca"].min()),
+                        "earliest_eligible_time_to_tca_days": float(elig["time_to_tca"].max()),
+                        "warnings": warnings, "low_confidence": bool(warnings)}
         return {
+            "point_forecast_log10": point, "point_forecast_source": point_src,
+            "uncertainty": uncertainty, "data_quality": data_quality, "shadow": shadow, "cost_policy": cost,
             "event_id": event_id, "horizon_days": horizon, "split": r.split,
             "in_sample": r.split in ("train", "val"),
             "n_eligible_cdms": int(len(elig)), "n_total_cdms": int(len(g)),

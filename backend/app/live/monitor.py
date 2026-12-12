@@ -152,7 +152,8 @@ class LiveMonitor:
                 "r_km": [None if math.isnan(x) else x for x in pos.ravel().tolist()],
                 "v_km_s": [None if math.isnan(x) else x for x in vel.ravel().tolist()],
                 "selected": self.estimate(selected) if selected is not None else None,
-                "iss_telemetry": self.iss.snapshot() if selected == 25544 else {"status": self.iss.status()}}
+                "iss_telemetry": self.iss.snapshot() if selected == 25544 else {"status": self.iss.status()},
+                "nearest": _nearest(self, selected) if selected is not None else []}
 
     def estimate(self, norad_id: int) -> dict | None:
         """Estimated state of one object at the last computed instant, with geodetic altitude and speed."""
@@ -178,3 +179,8 @@ class LiveMonitor:
             return []
         period = 86400.0 / max(self.sets[i].mean_motion_rev_day, 0.05)
         return self.prop.track(i, t or datetime.now(timezone.utc), min(period, 86400.0))
+
+
+def _nearest(monitor, selected):
+    from app.live.proximity import nearest
+    return nearest(monitor, selected)

@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     vyoma_live_autoload: bool = True          # load the catalogue at startup (tests turn this off: no provider calls)
     vyoma_live_state_hz: float = 1.0          # SGP4 estimate broadcast rate (clients interpolate between samples)
     vyoma_iss_telemetry_enabled: bool = False  # NASA ISSLive publishes no terms of use: opt-in only
+    # Ground observer used for pass prediction (example default: ISRO ISTRAC, Bengaluru — configurable)
+    vyoma_ground_station_name: str = "ISTRAC Bengaluru (example)"
+    vyoma_ground_station_lat: float = 13.034
+    vyoma_ground_station_lon: float = 77.512
 
     @property
     def operator_token_is_default(self) -> bool:

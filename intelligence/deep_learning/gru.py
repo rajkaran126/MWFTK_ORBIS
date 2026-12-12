@@ -28,16 +28,35 @@ class CdmGRU(nn.Module):
         return res
 
 
+class CdmLSTM(nn.Module):
+    """LSTM counterpart of CdmGRU (same packing, heads and embedding size) for the GRU-vs-LSTM comparison."""
+    def __init__(self, n_in: int, hidden: int = HIDDEN):
+        super().__init__()
+        self.lstm = nn.LSTM(n_in, hidden, batch_first=True)
+        self.reg = nn.Linear(hidden, 1)
+        self.cls = nn.Linear(hidden, 1)
+
+    def forward(self, x, lengths, return_states=False):
+        packed = pack_padded_sequence(x, lengths.cpu(), batch_first=True, enforce_sorted=False)
+        out, (h, _c) = self.lstm(packed)
+        emb = h[-1]
+        res = (self.reg(emb).squeeze(-1), self.cls(emb).squeeze(-1), emb)
+        if return_states:
+            states, _ = pad_packed_sequence(out, batch_first=True)
+            return res + (states,)
+        return res
+
+
 def _batch(seqs, idx):
     xs = [torch.from_numpy(seqs[i]) for i in idx]
     return pad_sequence(xs, batch_first=True), torch.tensor([len(s) for s in xs])
 
 
-def train_gru(seqs_tr, yreg_tr, ycls_tr, seqs_va, yreg_va, ycls_va, seed: int, max_epochs=80, patience=8, log=print):
-    """Adam + early stopping on the validation loss. Returns the best model (by validation loss)."""
+def train_gru(seqs_tr, yreg_tr, ycls_tr, seqs_va, yreg_va, ycls_va, seed: int, max_epochs=80, patience=8, log=print, cell="gru"):
+    """Adam + early stopping on the validation loss. Returns the best model (by validation loss). cell: gru | lstm."""
     torch.manual_seed(seed)
     np.random.seed(seed)
-    model = CdmGRU(seqs_tr[0].shape[1])
+    model = (CdmGRU if cell == "gru" else CdmLSTM)(seqs_tr[0].shape[1])
     opt = torch.optim.Adam(model.parameters(), lr=2e-3, weight_decay=1e-5)
     pos = max(1.0, float(len(ycls_tr) - ycls_tr.sum()) / max(1.0, float(ycls_tr.sum())))
     bce = nn.BCEWithLogitsLoss(pos_weight=torch.tensor(pos))
@@ -69,7 +88,7 @@ def train_gru(seqs_tr, yreg_tr, ycls_tr, seqs_va, yreg_va, ycls_va, seed: int, m
             if wait >= patience:
                 break
     model.load_state_dict(best_state)
-    log(f"    GRU stopped after {epoch + 1} epochs, best val loss {best:.4f}")
+    log(f"    {cell.upper()} stopped after {epoch + 1} epochs, best val loss {best:.4f}")
     return model, {"epochs": epoch + 1, "best_val_loss": best}
 
 

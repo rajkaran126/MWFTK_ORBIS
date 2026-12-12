@@ -4,7 +4,7 @@ import { api, type CdmEventRow, type Prediction } from "./api";
 import { XrayScan } from "./XrayScan";
 import { useReadiness } from "../hooks/useReadiness";
 
-const ORDER = ["B0", "B1", "B2", "H"];
+const ORDER = ["B0", "B1", "B2", "B3", "H", "RF", "LR"];
 
 /** Genuine model inference on historical CDM events, behind the information gate. */
 export function PredictionPage() {
@@ -75,7 +75,7 @@ export function PredictionPage() {
             <section className="gs-panel pred-hero">
               <span className="muted small">Selected model (by validation PR-AUC): <b>{res.model_version}</b> · {sel.label}</span>
               <div className="hero-row">
-                <div><span>Predicted final reported risk</span><b className="mono">10<sup>{sel.predicted_final_log10_risk.toFixed(2)}</sup></b></div>
+                <div><span>Predicted final reported risk</span><b className="mono">10<sup>{(res.point_forecast_log10 ?? sel.predicted_final_log10_risk ?? NaN).toFixed(2)}</sup></b></div>
                 <div><span>Calibrated P(dangerous)</span><b className="mono">{sel.danger_probability_calibrated.toFixed(2)}</b></div>
                 <div><span>Flag at validation threshold {sel.threshold.toFixed(2)}</span><b className={sel.flag_dangerous ? "bad" : "ok"}>{sel.flag_dangerous ? "Dangerous — assess" : "Below threshold"}</b></div>
               </div>
@@ -87,6 +87,7 @@ export function PredictionPage() {
               <p className="muted small">Final reported risk of this historical event ({res.retrospective.dangerous ? "dangerous" : "not dangerous"}), from its last CDM {res.retrospective.final_cdm_time_to_tca.toFixed(2)} days before TCA. {res.retrospective.note}</p>
             </section>
           </div>
+          <UncertaintyPanel res={res} />
           <section className="gs-panel">
             <h2>Model comparison on this event</h2>
             <table className="log-table">
@@ -94,7 +95,7 @@ export function PredictionPage() {
               <tbody>{ORDER.filter((n) => res.models[n]).map((n) => { const m = res.models[n]; return (
                 <tr key={n} className={n === res.selected_model ? "sel" : ""}>
                   <td><b>{n}</b> {m.label}{n === res.selected_model && <span className="tag" style={{ marginLeft: 6 }}>deployed</span>}</td>
-                  <td className="mono">{m.predicted_final_log10_risk.toFixed(2)}</td><td className="mono">{m.danger_probability_calibrated.toFixed(3)}</td>
+                  <td className="mono">{m.predicted_final_log10_risk == null ? "— (classification only)" : m.predicted_final_log10_risk.toFixed(2)}</td><td className="mono">{m.danger_probability_calibrated.toFixed(3)}</td>
                   <td>{m.flag_dangerous ? <span className="kind k-command">DANGEROUS</span> : "—"}</td><td>{m.calibration_method}</td><td className="mono">{m.test_pr_auc.toFixed(3)}</td>
                 </tr>); })}</tbody>
             </table>
@@ -126,5 +127,34 @@ export function ShapBars({ e }: { e: NonNullable<Prediction["explanation"]> }) {
         <span className="mono">{t.contribution >= 0 ? "+" : ""}{t.contribution.toFixed(3)}</span>
         <span className="muted small">{t.value === null ? "N/A" : t.value.toFixed(3)} · {t.kind}</span>
       </div>))}</div>
+  );
+}
+
+/** 09A/09B/09I: statistical interval, data sufficiency, novelty, cost-sensitive policy and shadow-mode agreement. */
+function UncertaintyPanel({ res }: { res: Prediction }) {
+  const u = res.uncertainty, dq = res.data_quality, cp = res.cost_policy, sh = res.shadow;
+  if (!u && !dq) return null;
+  const lo = -30, hi = 0, pct = (v: number) => `${((v - lo) / (hi - lo)) * 100}%`;
+  return (
+    <section className="gs-panel">
+      <h2>Uncertainty &amp; reliability</h2>
+      {u && (<>
+        <div className="unc-bar" aria-label="90 percent interval of the final reported log10 risk">
+          <div className="unc-range" style={{ left: pct(u.lower_log10), width: `calc(${pct(u.upper_log10)} - ${pct(u.lower_log10)})` }} />
+          <div className="unc-med" style={{ left: pct(u.median_log10) }} title="median" />
+          <div className="unc-thr" style={{ left: pct(-6) }} title="danger threshold 1e-6" />
+          <span className="unc-axis l">10<sup>-30</sup> (reported 0)</span><span className="unc-axis t" style={{ left: pct(-6) }}>10<sup>-6</sup></span><span className="unc-axis r">10<sup>0</sup></span>
+        </div>
+        <p className="small"><b>90 % interval</b> of the final reported log10 risk: <span className="mono">[{u.lower_log10.toFixed(2)}, {u.upper_log10.toFixed(2)}]</span>, median <span className="mono">{u.median_log10.toFixed(2)}</span>
+          {u.lower_log10 < -6 && u.upper_log10 >= -6 ? <b className="warn-text"> — spans the danger threshold</b> : ""}.
+          Measured held-out coverage {(u.measured_test_coverage * 100).toFixed(1)} % (nominal {(u.nominal_coverage * 100).toFixed(0)} %). <span className="muted">{u.note}</span></p>
+      </>)}
+      {dq && <p className="small"><b>Data sufficiency:</b> {dq.n_eligible_cdms} eligible CDMs, completeness {(dq.completeness * 100).toFixed(0)} %
+        {dq.novelty ? `, ${dq.novelty.novel ? "NOVEL inputs (unlike training data)" : "inputs within the training distribution"}` : ""}.
+        {dq.low_confidence ? <b className="warn-text"> Low confidence: {dq.warnings.join("; ")}.</b> : " No data-sufficiency warnings."}</p>}
+      {cp && <p className="small"><b>Cost-sensitive policy:</b> <span className={`chip chip-${cp.outcome === "NO_MANOEUVRE" ? "pass" : cp.outcome === "HUMAN_REVIEW" ? "warn" : "fail"}`}>{cp.outcome.replace(/_/g, " ")}</span>
+        {" "}(alert if P ≥ {cp.t_alert.toFixed(3)}, clear if P &lt; {cp.t_clear.toFixed(3)}{cp.use_uncertainty ? " and the upper bound is below 1e-6" : ""}; weights FN {cp.weights.fn} / FP {cp.weights.fp} / review {cp.weights.hr}). <span className="muted">{cp.note} Recommendation only.</span></p>}
+      {sh && <p className="small"><b>Shadow mode:</b> {sh.agree ? "all models agree" : `models disagree — flagged by ${sh.flagged_by.join(", ") || "none"}`} ({Object.keys(sh.flags).length} models on identical observations).</p>}
+    </section>
   );
 }

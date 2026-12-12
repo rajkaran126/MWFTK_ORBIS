@@ -130,3 +130,11 @@ b.ok { color: #15803d; } b.bad { color: #b42318; } b.warn { color: #b45309; }
 .live-table tr.sel td { background: #f1ecfb; }
 .live-table tbody { display: block; max-height: 420px; overflow-y: auto; } .live-table thead, .live-table tbody tr { display: table; width: 100%; table-layout: fixed; }
 .iss-tel { margin-top: 10px; border-top: 1px solid #e3e6ee; padding-top: 8px; }
+
+/* Phase 09 — uncertainty bar */
+.unc-bar { position: relative; height: 30px; margin: 10px 4px 26px; background: linear-gradient(90deg, #eef2fb, #fbeaea); border-radius: 6px; }
+.unc-range { position: absolute; top: 6px; height: 18px; background: rgba(121, 82, 204, .35); border: 1px solid #7952cc; border-radius: 4px; }
+.unc-med { position: absolute; top: 2px; width: 3px; height: 26px; background: #3b2a7a; transform: translateX(-1px); }
+.unc-thr { position: absolute; top: -4px; width: 2px; height: 38px; background: #c8372d; }
+.unc-axis { position: absolute; top: 32px; font-size: 11px; color: #6b7080; transform: translateX(-50%); white-space: nowrap; }
+.unc-axis.l { left: 0; transform: none; } .unc-axis.r { right: 0; transform: none; } .unc-axis.t { color: #c8372d; }

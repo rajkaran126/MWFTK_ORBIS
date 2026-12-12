@@ -133,6 +133,90 @@ async def _run_prediction(ws, hub, session, cmd, role) -> None:
     await publish(ws.app, res)
 
 
+async def _live_screen(ws, hub, session, cmd, role) -> None:
+    """Preliminary 24 h close-approach screening of the live selection against the public catalogue (read-only)."""
+    from app.live.proximity import upcoming
+    base = {"command_id": cmd.command_id, "type": cmd.type}
+    m = ws.app.state.live
+    if role not in ("ground_station", "simulator") or session.operating_mode != "live_monitoring" or session.live_selected is None:
+        await hub.send(ws, session, "COMMAND_REJECTED", {**base, "reason": "LIVE_SCREEN needs live monitoring mode and a selected spacecraft"})
+        return
+    nid = session.live_selected
+    await hub.send(ws, session, "COMMAND_ACK", {**base, "status": "screening"})
+    res = await asyncio.to_thread(upcoming, m, nid, float(cmd.payload.get("hours", 24.0)))
+    if session.live_selected != nid:
+        return
+    session.live_screening = res
+    session.revision += 1
+    session.log("LIVE_SCREENING", f"Preliminary screening of NORAD {nid}: {len(res['events'])} approaches < {res['report_threshold_km']:g} km "
+                f"in {res['window_hours']:g} h ({len(res.get('co_located', []))} co-located objects excluded)", command_id=cmd.command_id)
+    await hub.broadcast(session, "LIVE_SCREENING", {"screening": res})
+    await flush_events(hub, session)
+
+
+async def _screen(ws, hub, session, cmd, role) -> None:
+    """09G: KD-tree secondary screening on the synthetic population (off the event loop; read-only inputs)."""
+    from app.digital_twin.screening import population, screen
+    from app.sessions.manager import CommandError
+    base = {"command_id": cmd.command_id, "type": cmd.type}
+    if role != "ground_station" or session.operating_mode != "simulation" or session.scenario is None:
+        await hub.send(ws, session, "COMMAND_REJECTED", {**base, "reason": "RUN_SCREENING: ground-station operator, Simulation mode only"})
+        return
+    try:
+        paths = session.screening_inputs(cmd.payload.get("candidate_id"))
+    except CommandError as exc:
+        await hub.send(ws, session, "COMMAND_REJECTED", {**base, "reason": str(exc)})
+        return
+    gen, t0, t1 = session.generation, session.clock.sim_time, session.scenario.duration_s
+    objs = population(session.scenario.scenario_id, paths["original"])
+    await hub.send(ws, session, "COMMAND_ACK", {**base, "status": "screening"})
+    results = await asyncio.to_thread(lambda: {k: screen(f, objs, t0, t1) for k, f in paths.items()})
+    if session.generation != gen:
+        return
+    session.apply_screening(results, objs, cmd.command_id)
+    await hub.broadcast(session, "SCREENING_READY", session.decision_state())
+    await flush_events(hub, session)
+
+
+async def _optimize(ws, hub, session, cmd, role) -> None:
+    """09E/F: run the optimisers off the event loop (they only READ the session), then validate proposals on the loop."""
+    from app.digital_twin.optimize import Problem, optimise
+    base = {"command_id": cmd.command_id, "type": cmd.type}
+    reason = None
+    if role != "ground_station":
+        reason = "OPTIMIZE_MANOEUVRE requires the ground-station operator role"
+    elif session.operating_mode != "simulation" or session.scenario is None or session.conjunction is None:
+        reason = "optimisation runs on synthetic scenarios only (switch to Simulation mode)"
+    elif session.presentation.get("active"):
+        reason = "a presentation is running"
+    if reason:
+        await hub.send(ws, session, "COMMAND_REJECTED", {**base, "reason": reason})
+        return
+    w = cmd.payload.get("weights") or [1.0, 1.0, 1.0]
+    try:
+        weights = tuple(float(x) for x in w)
+        assert len(weights) == 3 and all(0 <= x <= 10 for x in weights) and sum(weights) > 0
+    except (TypeError, ValueError, AssertionError):
+        await hub.send(ws, session, "COMMAND_REJECTED", {**base, "reason": "weights must be three numbers in [0, 10]"})
+        return
+    from app.digital_twin.twin import fingerprint
+    gen = session.generation
+    prim, sec = session._primary_secondary()
+    fp = fingerprint(prim)
+    pb = Problem(prim, sec, session.clock.sim_time, session.scenario.duration_s, session.conjunction["tca_s"], session.dv_used_m_s)
+    await hub.send(ws, session, "COMMAND_ACK", {**base, "status": "optimising"})
+    t0 = time.perf_counter()
+    report = await asyncio.to_thread(optimise, pb, weights)
+    report["seconds_total"] = time.perf_counter() - t0
+    if session.generation != gen or fingerprint(session._primary_secondary()[0]) != fp:
+        session.log("OPTIMIZATION_DISCARDED", "Optimisation result discarded: timeline changed while it ran", command_id=cmd.command_id)
+        await flush_events(hub, session)
+        return
+    session.apply_optimization(report, cmd.command_id)
+    await hub.broadcast(session, "OPTIMIZATION_READY", session.decision_state())
+    await flush_events(hub, session)
+
+
 async def _live_refresh(ws, hub, session, cmd, role) -> None:
     """Operator-requested catalogue refresh. The provider still enforces CelesTrak's minimum re-fetch interval."""
     base = {"command_id": cmd.command_id, "type": cmd.type}
@@ -262,6 +346,15 @@ async def mission_ws(websocket: WebSocket, session_id: str, role: str = "observe
                 await hub.send(websocket, session, "COMMAND_REJECTED", {
                     "command_id": msg.get("command_id"), "type": msg.get("type"),
                     "reason": "invalid command: " + "; ".join(e["msg"] for e in exc.errors()[:3])})
+                continue
+            if cmd.type == "LIVE_SCREEN":
+                await _live_screen(websocket, hub, session, cmd, role)
+                continue
+            if cmd.type == "RUN_SCREENING":
+                await _screen(websocket, hub, session, cmd, role)
+                continue
+            if cmd.type == "OPTIMIZE_MANOEUVRE":
+                await _optimize(websocket, hub, session, cmd, role)
                 continue
             if cmd.type == "LIVE_REFRESH":
                 await _live_refresh(websocket, hub, session, cmd, role)

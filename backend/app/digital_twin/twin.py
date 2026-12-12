@@ -127,8 +127,10 @@ def simulate_candidate(primary, secondary, now: float, end: float, burn_time_s: 
             p = propagate(tuple(yf[:3]), tuple(yf[3:]), t - end)[0]
         traj.append([round(c, 3) for c in p])
 
+    sensitivity = j2_sensitivity(primary, secondary, now, end, tb, dv_eci)
     return {
         "candidate_id": cid, "created_at": time.time(), "generation": generation,
+        "force_model_sensitivity": sensitivity,
         "initial_state_ref": {"object_id": primary.object_id, "fingerprint": fingerprint(primary), "revision": revision,
                               "ref_time_s": primary.ref_time},
         "manoeuvre_time_s": burn_time_s, "delta_v_m_s": round(dv_mag, 6), "delta_v_rtn_m_s": list(dv_rtn),
@@ -147,3 +149,26 @@ def simulate_candidate(primary, secondary, now: float, end: float, burn_time_s: 
         "propagation": "Two-body, SciPy DOP853 (rtol 1e-11, atol 1e-9 km); secondary via the same force model (analytic).",
         "trajectory": traj,
     }
+
+
+def j2_sensitivity(primary, secondary, now: float, end: float, tb: float, dv_eci) -> dict:
+    """09D: how much the J2 perturbation changes this candidate's outcome. Both objects are propagated numerically
+    from their states at `now` under two-body AND J2 (same force model for both objects in each run); the burn is
+    applied at tb in both runs. Informational only: the authoritative state and execution stay two-body."""
+    from app.orbital_physics.numerical import integrate
+    out = {}
+    rp, vp = primary.at(now)
+    rs, vs = secondary.at(now)
+    for force in ("two_body", "j2"):
+        pre = integrate(rp, vp, now, tb, force)
+        rb, vb = pre(tb)
+        post = integrate(rb, add(vb, dv_eci), tb, end, force)
+        sec = integrate(rs, vs, now, end, force)
+        prim = lambda t, pre=pre, post=post: pre(t) if t < tb else post(t)
+        res = find_tca(prim, sec, now, end)
+        out[force] = {"miss_km": res["miss_km"], "tca_s": res["tca_s"]}
+    out["delta_miss_km"] = out["j2"]["miss_km"] - out["two_body"]["miss_km"]
+    out["delta_tca_s"] = out["j2"]["tca_s"] - out["two_body"]["tca_s"]
+    out["note"] = ("Numerical (DOP853) two-body vs J2 for the revised trajectory over the scenario window. "
+                   "The authoritative simulation uses two-body; J2 shows the sensitivity of this assessment to oblateness.")
+    return out

@@ -111,6 +111,7 @@ export function MissionProvider({ children }: { children: ReactNode }) {
             case "PREDICTION_READY":
               return s.session ? { ...next, session: { ...s.session, predictions: [...(s.session.predictions ?? []), msg.payload].slice(-20) } } : next;
             case "DECISION_UPDATED": case "CANDIDATE_VALIDATED": case "MANOEUVRE_AUTHORISED": case "MANOEUVRE_REJECTED":
+            case "OPTIMIZATION_READY": case "COUNTERFACTUALS_READY": case "SCREENING_READY":
               return s.session ? { ...next, session: { ...s.session, ...(msg.payload as DecisionState), revision: msg.revision ?? s.session.revision } } : next;
             case "MODE_CHANGED":
               return s.session ? { ...next, clock: msg.payload.clock ?? s.clock, live: msg.payload.operating_mode === "simulation" ? null : s.live,
@@ -121,6 +122,10 @@ export function MissionProvider({ children }: { children: ReactNode }) {
               return s.session ? { ...next, session: { ...s.session, live: { ...(s.session.live ?? { available: true }), ...msg.payload } } } : next;
             case "LIVE_STATE":
               return { ...next, live: { payload: msg.payload, receivedAt: performance.now(), prev: s.live?.payload.catalogue_version === msg.payload.catalogue_version ? s.live?.payload : undefined } };
+            case "LIVE_SCREENING":
+              return s.session ? { ...next, session: { ...s.session, live: { ...(s.session.live ?? { available: true }), screening: msg.payload.screening } } } : next;
+            case "BRANCH_SELECTED":
+              return s.session ? { ...next, session: { ...s.session, selected_branch: msg.payload.selected_branch } } : next;
             case "UI_NAVIGATE":
               return { ...next, navigate: { page: msg.payload.page, at: Date.now() } };
             case "PRESENTATION_STAGE_CHANGED":
@@ -132,7 +137,7 @@ export function MissionProvider({ children }: { children: ReactNode }) {
                 ? { ...next, latencyMs: (performance.now() - msg.payload.client_ts) / 2 } : next;
             case "STATE_UPDATE":
               return {
-                ...next, clock: msg.payload.clock ?? s.clock, objects: msg.payload.objects ?? s.objects,
+                ...next, clock: msg.payload.clock ?? s.clock, objects: msg.payload.objects ?? s.objects, secondary: msg.payload.secondary_objects ?? s.secondary,
                 stateReceivedAt: performance.now(), serverTime: msg.server_time ?? s.serverTime,
                 orientation: msg.payload.gmst_rad !== undefined ? { gmst_rad: msg.payload.gmst_rad, sun_eci: msg.payload.sun_eci, moon_eci_km: msg.payload.moon_eci_km } : s.orientation,
                 session: s.session && msg.payload.selected_object !== undefined
