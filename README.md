@@ -345,5 +345,5 @@ Progress and honest acceptance results: [docs/DEVELOPMENT_PROGRESS.md](docs/DEVE
 
 ## Contributors
 
-* **Karan** (`rajkaran12666@gmail.com`)
+* **Kodanda Rama M** (`rajkaran12666@gmail.com`)
 * **Joel Jacob Roji** (`joeljacobroji06@gmail.com`)
