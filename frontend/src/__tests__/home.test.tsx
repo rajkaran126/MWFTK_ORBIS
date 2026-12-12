@@ -14,12 +14,10 @@ function Where() { return <output data-testid="path">{useLocation().pathname}</o
 const mount = () => render(<MemoryRouter><MissionProvider><App /><Where /></MissionProvider></MemoryRouter>);
 
 describe("homepage (Mars = Simulation, Earth = Workspace)", () => {
-  it("starts on the Simulation feature with its project facts", () => {
+  it("starts on the Simulation feature", () => {
     mount();
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("SIMULATION");
     expect(screen.getByRole("button", { name: "Travel to Workspace" })).toBeTruthy();
-    expect(document.querySelectorAll("#facts .fact")).toHaveLength(4);
-    expect(screen.getByText(/Laptop 01/)).toBeTruthy();
     expect(document.querySelector(".planet-item.active")?.textContent).toBe("Simulation");
     expect(document.querySelectorAll(".planet-item")).toHaveLength(2);
   });

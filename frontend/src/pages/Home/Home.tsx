@@ -46,11 +46,11 @@ export function Home() {
         <video id="mars-background" className="background is-visible" muted playsInline preload="auto" />
         <video id="earth-background" className="background" muted playsInline preload="auto" />
       </div>
-      <div className="preloader" id="preloader" aria-label="Loading VYOMA">
+      <div className="preloader" id="preloader" aria-label="Loading ORBIS">
         <video id="preloader-video" muted playsInline preload="auto" />
         <div className="preloader-shade" />
       </div>
-      <img className="floating-logo" id="floating-logo" src="/branding/vyoma-logo.svg" alt="VYOMA" />
+      <img className="floating-logo" id="floating-logo" src="/branding/orbis-wordmark-light.png" alt="ORBIS" />
       <div className="preloader-count" id="preloader-count" aria-live="polite" aria-label="Intro sequence">
         <span id="preloader-value">0</span>
         <span className="percent">%</span>
@@ -60,7 +60,6 @@ export function Home() {
       <div className="shade" aria-hidden="true" />
 
       <header className="header chrome">
-        <StatusPill />
         <div className="header-actions">
           <nav className="nav" aria-label="Primary navigation">
             <button className={panel === "about" ? "active" : ""} onClick={() => setPanel(panel === "about" ? null : "about")}>About</button>
@@ -91,7 +90,6 @@ export function Home() {
       <section className="planet-content chrome" aria-live="polite">
         <h1 id="planet-title">SIMULATION</h1>
         <div className="side">
-          <dl id="facts" />
           <button className="enter-cta" id="enter-cta" type="button">Enter Simulation</button>
         </div>
       </section>
@@ -107,22 +105,6 @@ export function Home() {
         <span className="cursor-label">Enter</span>
       </div>
     </main>
-  );
-}
-
-function StatusPill() {
-  const { connection, session, presence } = useMission();
-  const synced = connection === "open" && !!session;
-  const dot = (on: boolean) => <i className={`dot ${on ? "on" : "off"}`} />;
-  return (
-    <div className="status-pill" aria-label="Mission status">
-      <span><b>SW-5</b></span>
-      <span>{dot(connection === "open")}Server: {connection}</span>
-      <span className="extra">Session <b>{session?.session_id ?? "—"}</b></span>
-      <span>{dot(connection === "open" && !!presence.simulator)}Simulator</span>
-      <span>{dot(connection === "open" && !!presence.ground_station)}Workspace</span>
-      <span className="extra">{synced ? "Synchronized" : connection === "reconnecting" ? "Reconnecting — stale" : "Not synchronized"}</span>
-    </div>
   );
 }
 
@@ -142,7 +124,8 @@ function InfoPanel({ kind, onClose, onEnter }: { kind: Exclude<Panel, null>; onC
       <button className="close" onClick={onClose} aria-label="Close">×</button>
       {kind === "about" ? (
         <>
-          <h2>VYOMA — Predict. Decide. Validate.</h2>
+          <img src="/branding/orbis-logo-full-light.png" alt="ORBIS" style={{ width: 150, height: "auto", display: "block", marginBottom: 10 }} />
+          <h2>ORBIS — Predict. Decide. Validate.</h2>
           <p>Satellite collision-risk prediction for STAR FORGE (SW-5), by team MWFTK.</p>
           <p>One server holds the authoritative mission. The Simulation shows its orbital environment; the Workspace
             predicts risk, recommends a decision and validates simulated manoeuvres that only an operator can authorise.

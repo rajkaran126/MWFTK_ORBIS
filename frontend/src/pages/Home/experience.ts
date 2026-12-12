@@ -283,18 +283,20 @@ export function mountExperience(root: HTMLElement, o: ExperienceOptions): Experi
     cta.textContent = s.cta;
     cta.dataset.route = s.route;
 
-    facts.replaceChildren(
-      ...s.facts.map(([k, v]) => {
-        const div = document.createElement("div");
-        div.className = "fact";
-        const dt = document.createElement("dt");
-        dt.textContent = k;
-        const dd = document.createElement("dd");
-        dd.textContent = v;
-        div.append(dt, dd);
-        return div;
-      }),
-    );
+    if (facts) {
+      facts.replaceChildren(
+        ...s.facts.map(([k, v]) => {
+          const div = document.createElement("div");
+          div.className = "fact";
+          const dt = document.createElement("dt");
+          dt.textContent = k;
+          const dd = document.createElement("dd");
+          dd.textContent = v;
+          div.append(dt, dd);
+          return div;
+        }),
+      );
+    }
     list.replaceChildren(
       ...FEATURES.map((key) => {
         const span = document.createElement("span");

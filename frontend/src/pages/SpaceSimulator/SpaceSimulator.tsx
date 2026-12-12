@@ -79,7 +79,10 @@ export function SpaceSimulator() {
 
       {bench && <Benchmark seconds={bench.seconds} label={bench.label} quality={q} camera={mode} />}
       <header className="hud hud-tl">
-        <Link to="/" className="hud-brand">VYOMA · Space Simulation</Link>
+        <Link to="/" className="hud-brand" style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+          <img src="/branding/orbis-mark.png" alt="" style={{ width: 22, height: 18, objectFit: "contain" }} />
+          ORBIS · Space Simulation
+        </Link>
         <div className="hud-row">
           <LinkBadge />
           <span className={`pill ${connection === "open" && !stale ? "ok" : "bad"}`}>{connection === "open" ? (stale ? "Stale state" : "Live") : connection}</span>

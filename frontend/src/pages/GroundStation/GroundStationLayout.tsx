@@ -29,7 +29,7 @@ function TopBar() {
   );
   return (
     <header className="gs-topbar" aria-label="Mission status">
-      <div className="tb-title">VYOMA Ground Station</div>
+      <div className="tb-title">ORBIS Ground Station</div>
       <div className="tb-item"><LinkBadge /></div>
       {item("Session", session?.session_id ?? "—")}
       {item("Server", connection === "open" ? (stale ? "stale" : "connected") : connection, live ? "ok" : "bad")}
@@ -68,7 +68,10 @@ export function GroundStationLayout() {
     <div className={`gs${collapsed ? " is-collapsed" : ""}`}>
       <aside className="gs-nav">
         <div className="gs-nav-head">
-          <NavLink to="/" className="gs-brand" title="Back to homepage">{collapsed ? "V" : "VYOMA"}</NavLink>
+          <NavLink to="/" className="gs-brand" title="Back to homepage" style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+            <img src="/branding/orbis-mark.png" alt="ORBIS" style={{ width: 28, height: 24, objectFit: "contain" }} />
+            {!collapsed && <img src="/branding/orbis-wordmark-light.png" alt="ORBIS" style={{ height: 16, width: "auto", objectFit: "contain" }} />}
+          </NavLink>
           <button className="gs-collapse" onClick={() => setCollapsed((c) => !c)} aria-label={collapsed ? "Expand navigation" : "Collapse navigation"}>
             {collapsed ? "»" : "«"}
           </button>
