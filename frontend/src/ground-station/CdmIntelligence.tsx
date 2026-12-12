@@ -55,7 +55,7 @@ export function CdmIntelligence() {
           <h1>CDM intelligence</h1>
           <span className="tag">HISTORICAL ESA KELVINS DATA · NOT THE SYNTHETIC SCENARIO</span>
         </header>
-        <p className="muted small">Each event is a series of conjunction data messages (CDMs). Risk is log10 of the collision probability (−30 is the dataset floor). Only events whose final CDM is within 1 day of TCA are used (reliable target). Split is by event; predictions on <b>test</b> events are genuine out-of-sample.</p>
+        <p className="muted small">Each event is a series of conjunction data messages (CDMs). Risk is log10 of the collision probability (−30 is the dataset floor). Only events whose final CDM is within 1 day of TCA are used (reliable target). Split is by event in time order (dates recovered from space weather): train before validation before test, so predictions on <b>test</b> events are genuine out-of-sample. The 48 h recommendation shows "—" when an event has no message 2 days or more before closest approach.</p>
         {err && <p className="warn-text">{err}</p>}
         <div className="panel-tools">
           <select value={split} onChange={(e) => { setSplit(e.target.value); setPage(0); }} aria-label="Split">
@@ -72,12 +72,15 @@ export function CdmIntelligence() {
       <div className="cdm-grid">
         <section className="gs-panel cdm-list">
           <table className="log-table">
-            <thead><tr><th>Event</th><th>CDMs</th><th>Object</th><th>Final risk</th><th></th></tr></thead>
+            <thead><tr><th>Event</th><th>CDMs</th><th>Object</th><th>Final risk</th><th></th><th title="Cost-sensitive recommendation 48 h before closest approach (validation and test events)">Recommendation (48 h)</th></tr></thead>
             <tbody>
               {rows?.events.map((r) => (
                 <tr key={r.event_id} className={sel === r.event_id ? "sel" : ""} onClick={() => setSel(r.event_id)} style={{ cursor: "pointer" }}>
                   <td className="mono">{r.event_id}</td><td className="mono">{r.n_cdm}</td><td>{r.c_object_type}</td>
                   <td className="mono">{r.final_risk.toFixed(2)}</td><td>{r.high_risk && <span className="kind k-command">DANGER</span>}</td>
+                  <td>{r.recommendation_48h ? <span className={`chip chip-${r.recommendation_48h.outcome === "NO_MANOEUVRE" ? "pass" : r.recommendation_48h.outcome === "HUMAN_REVIEW" ? "warn" : "fail"}`}
+                    title={`calibrated P(dangerous) ${r.recommendation_48h.danger_probability_calibrated.toFixed(3)}`}>
+                    {r.recommendation_48h.outcome.replace(/_/g, " ")} · {r.recommendation_48h.confidence}</span> : <span className="muted small">{r.split === "train" ? "training event" : "—"}</span>}</td>
                 </tr>
               ))}
             </tbody>

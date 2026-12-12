@@ -56,6 +56,7 @@ class _Horizon:
             import joblib
             self.classic = joblib.load(d / "classic.joblib")
         self.policy = json.loads((d / "policy.json").read_text()) if (d / "policy.json").exists() else None
+        self.decisions = json.loads((d / "decisions.json").read_text()) if (d / "decisions.json").exists() else {}
         self.novelty = None
         if (d / "drift.joblib").exists():
             import joblib
@@ -83,10 +84,14 @@ class Engine:
         if high_risk is not None:
             ev = ev[ev["high_risk"] == int(high_risk)]
         page = ev.iloc[offset:offset + limit]
+        hz2 = self.horizons.get(C.MANDATORY_HORIZON)
+        dec = hz2.decisions if hz2 else {}  # precomputed by scripts/phase09-analysis.py for validation and test events
         return {"total": int(len(ev)), "events": [
             {"event_id": int(i), "split": r.split, "n_cdm": int(r.n_cdm), "final_risk": float(r.final_risk),
              "final_ttca": float(r.final_ttca), "high_risk": bool(r.high_risk), "c_object_type": r.c_object_type,
-             "target_reliable": bool(r.target_reliable)} for i, r in page.iterrows()]}
+             "target_reliable": bool(r.target_reliable),
+             "recommendation_48h": dict(zip(("outcome", "confidence", "danger_probability_calibrated"), dec[str(i)])) if str(i) in dec else None}
+            for i, r in page.iterrows()]}
 
     def event_history(self, event_id: int, horizon: float = C.MANDATORY_HORIZON) -> dict:
         g = self._groups.get(event_id)
@@ -139,9 +144,10 @@ class Engine:
                                "note": "Statistical interval for the FINAL REPORTED log10 risk (unclipped; -30 = reported risk 0). "
                                        "It is not a physical collision probability."}
             scan = xray(hz.gru, seq)
-            sel = hz.card["selected_model"]
-            # Exact TreeSHAP for the selected model when it is tree-based XGBoost; otherwise for B1 XGBoost, labelled so.
-            ex = sel if sel in ("B1", "H") else "B1"
+            sel = hz.card["selected_model"]  # alarm model: danger probability and flag
+            reg_m = hz.card.get("regression_model", sel)  # risk-value model (older cards: same as the alarm model)
+            # Exact TreeSHAP for the model behind the risk value when it is tree-based XGBoost; otherwise for B1, labelled so.
+            ex = reg_m if reg_m in ("B1", "H") else "B1"
             Xe = x if ex == "B1" else xh
             names = hz.features + ([f"emb_{i}" for i in range(emb.shape[1])] if ex == "H" else [])
             contrib = contributions(hz.models["b1_reg" if ex == "B1" else "h_reg"], Xe)[0]
@@ -171,11 +177,10 @@ class Engine:
             warnings.append(f"input completeness {completeness:.0%} (< {LOW_COMPLETENESS:.0%})")
         if uncertainty and uncertainty["upper_log10"] - uncertainty["lower_log10"] > WIDE_INTERVAL:
             warnings.append(f"wide uncertainty interval ({uncertainty['upper_log10'] - uncertainty['lower_log10']:.1f} log10 units)")
-        selm = models[sel]
-        point = selm["predicted_final_log10_risk"]
-        point_src = sel
-        if point is None and uncertainty:  # classification-only selected model: use the quantile median, labelled
-            point, point_src = uncertainty["median_log10"], "quantile median (selected model has no regression head)"
+        point = models[reg_m]["predicted_final_log10_risk"]
+        point_src = reg_m
+        if point is None and uncertainty:  # classification-only risk model: use the quantile median, labelled
+            point, point_src = uncertainty["median_log10"], "quantile median (risk model has no regression head)"
         novel = None
         if hz.novelty is not None:
             sc_, fl_ = hz.novelty.score(x)
@@ -187,7 +192,7 @@ class Engine:
         shadow = {"flags": shadow_flags, "agree": len(set(shadow_flags.values())) == 1,
                   "flagged_by": sorted(n for n, f in shadow_flags.items() if f),
                   "note": "Shadow mode: every model run on the identical eligible observations; nothing changes mission state."}
-        cost = None
+        cost = recommendation = None
         if hz.policy and uncertainty:
             from intelligence.decision import cost_policy as CP
             pol = hz.policy
@@ -198,18 +203,33 @@ class Engine:
             cost = {"outcome": ("NO_MANOEUVRE", "MANOEUVRE_ASSESSMENT", "HUMAN_REVIEW")[d], "t_alert": pol["t_alert"],
                     "t_clear": pol["t_clear"], "use_uncertainty": pol["use_uncertainty"], "weights": CP.DEFAULT_WEIGHTS,
                     "test_metrics": pol["test"], "note": "Thresholds optimised on validation events for the stated relative weights."}
+            data_warn = [w for w in warnings if not w.startswith("wide uncertainty interval")]  # the interval already decides High vs Medium
+            lab = str(CP.confidence([d], [uncertainty["lower_log10"]], [uncertainty["upper_log10"]], [bool(data_warn)])[0])
+            why = {0: f"calibrated P(dangerous) {p_sel:.3f} is below the clear threshold {pol['t_clear']:.3f}",
+                   1: f"calibrated P(dangerous) {p_sel:.3f} is at or above the alert threshold {pol['t_alert']:.3f}",
+                   2: "the evidence is between the clear and alert thresholds, or the data/uncertainty checks do not allow an automatic clear"}[d]
+            reasons = [why] + warnings
+            if lab == "High":
+                reasons.append("the whole 90 % interval of the final risk is on the same side of 1e-6 as the recommendation")
+            elif d != 2 and not warnings:
+                reasons.append("the 90 % interval of the final risk crosses 1e-6")
+            recommendation = {"outcome": cost["outcome"], "confidence": lab, "danger_probability_calibrated": p_sel,
+                              "model": sel, "reasons": reasons,
+                              "measured_on_test": (pol.get("confidence_test") or {}).get(lab),
+                              "note": "Advisory per-event recommendation from historical CDMs; operators decide."}
         data_quality = {"n_eligible_cdms": int(len(elig)), "completeness": round(completeness, 4), "novelty": novel,
                         "latest_eligible_time_to_tca_days": float(elig["time_to_tca"].min()),
                         "earliest_eligible_time_to_tca_days": float(elig["time_to_tca"].max()),
                         "warnings": warnings, "low_confidence": bool(warnings)}
         return {
             "point_forecast_log10": point, "point_forecast_source": point_src,
-            "uncertainty": uncertainty, "data_quality": data_quality, "shadow": shadow, "cost_policy": cost,
+            "uncertainty": uncertainty, "data_quality": data_quality, "shadow": shadow, "cost_policy": cost, "recommendation": recommendation,
             "event_id": event_id, "horizon_days": horizon, "split": r.split,
             "in_sample": r.split in ("train", "val"),
             "n_eligible_cdms": int(len(elig)), "n_total_cdms": int(len(g)),
             "eligible_time_to_tca": elig["time_to_tca"].round(4).tolist(), "eligible_risk": elig["risk"].round(4).tolist(),
-            "models": models, "selected_model": sel, "model_version": f"vyoma-{sel.lower()}-h{horizon:g}",
+            "models": models, "selected_model": sel, "regression_model": reg_m,
+            "model_version": f"vyoma-{sel.lower()}" + (f"+{reg_m.lower()}" if reg_m != sel else "") + f"-h{horizon:g}",
             "dataset_version": self.registry["dataset_version"], "explanation": explain,
             "xray": {**scan, "model": f"vyoma-b2-h{horizon:g} (GRU)"},
             "retrospective": {"final_reported_log10_risk": float(r.final_risk), "final_cdm_time_to_tca": float(r.final_ttca),

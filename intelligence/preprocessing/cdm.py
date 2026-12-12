@@ -41,9 +41,19 @@ def gate(df: pd.DataFrame, horizon_days: float) -> pd.DataFrame:
     return df[df["time_to_tca"] >= horizon_days]
 
 
-def split_events(ev: pd.DataFrame, seed: int = C.SEED) -> pd.Series:
-    """Event-level train/val/test split, stratified by the dangerous-event label.
-    The dataset has no absolute timestamps, so a chronological cross-event split is impossible."""
+def split_events(ev: pd.DataFrame, dates: pd.DataFrame | None = None, seed: int = C.SEED) -> pd.Series:
+    """Event-level train/val/test split.
+
+    With `dates` (recovered TCA dates, intelligence.preprocessing.dating): CHRONOLOGICAL -- the earliest 70 % of
+    events train, the next 15 % validate, the latest 15 % test (ties by event_id). Events without a date are left out.
+    Without dates (synthetic unit tests only): random, stratified by the dangerous-event label."""
+    if dates is not None:
+        d = dates["tca_date"].reindex(ev.index).dropna()
+        order = pd.DataFrame({"t": d, "id": d.index}).sort_values(["t", "id"]).index.to_numpy()
+        n = len(order)
+        a, b = int(round(n * C.SPLIT_FRACTIONS[0])), int(round(n * (C.SPLIT_FRACTIONS[0] + C.SPLIT_FRACTIONS[1])))
+        return pd.concat([pd.Series("train", index=order[:a]), pd.Series("val", index=order[a:b]),
+                          pd.Series("test", index=order[b:])]).sort_index().rename("split")
     rng = np.random.default_rng(seed)
     parts = []
     for _, g in ev.groupby("high_risk"):

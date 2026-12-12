@@ -85,3 +85,27 @@ def baseline_fixed(p, y, thr, w=DEFAULT_WEIGHTS) -> dict:
     """Two-outcome baseline (no review): alert if p >= validation F2 threshold."""
     d = np.where(np.asarray(p) >= thr, ALERT, NO)
     return evaluate(d, y, w)
+
+
+def confidence(d, lower, upper, low_data):
+    """Confidence label per decision: 'Low' for referrals or data warnings (too few / incomplete CDMs, novel inputs); 'High' when the whole 90 % interval of the
+    final log10 risk lies on the recommendation's side of 1e-6; otherwise 'Medium'. Vectorised over events."""
+    d, lower, upper, low_data = (np.asarray(a) for a in (d, lower, upper, low_data))
+    agrees = ((d == NO) & (upper < -6.0)) | ((d == ALERT) & (lower >= -6.0))
+    return np.where((d == REVIEW) | low_data.astype(bool), "Low", np.where(agrees, "High", "Medium"))
+
+
+def confidence_report(labels, d, y) -> dict:
+    """Measured on held-out events: per label, how many decisions and how often the automatic decision was right
+    (alert on a dangerous event, clear on a safe one). Referrals have no right/wrong; their dangerous share is shown."""
+    labels, d, y = np.asarray(labels), np.asarray(d), np.asarray(y).astype(bool)
+    out = {}
+    for lab in ("High", "Medium", "Low"):
+        m = labels == lab
+        auto = m & (d != REVIEW)
+        right = (auto & (((d == ALERT) & y) | ((d == NO) & ~y))).sum()
+        out[lab] = {"n": int(m.sum()), "auto_decided": int(auto.sum()),
+                    "correct_rate": float(right / auto.sum()) if auto.any() else None,
+                    "missed_dangerous": int((m & (d == NO) & y).sum()), "referrals": int((m & (d == REVIEW)).sum()),
+                    "referrals_dangerous": int((m & (d == REVIEW) & y).sum())}
+    return out

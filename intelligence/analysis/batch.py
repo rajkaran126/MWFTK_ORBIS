@@ -15,6 +15,7 @@ from intelligence.deep_learning.gru import predict_gru
 from intelligence.feature_engineering.features import FEATURE_NAMES, add_derived, build_features, sequences
 from intelligence.inference import _Horizon
 from intelligence.preprocessing.cdm import event_table, gate, load_raw, split_events
+from intelligence.preprocessing.dating import event_dates
 from intelligence.uncertainty import quantile as UQ
 
 
@@ -22,8 +23,9 @@ from intelligence.uncertainty import quantile as UQ
 def dataset():
     df = add_derived(load_raw())
     ev = event_table(df)
-    rel = ev[ev["target_reliable"]]
-    return df, ev, rel, split_events(rel)
+    split = split_events(ev[ev["target_reliable"]], event_dates(df))  # same chronological split as training
+    rel = ev.loc[split.index]
+    return df, ev, rel, split
 
 
 def run(H: float, splits=("train", "val", "test")) -> dict:

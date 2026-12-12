@@ -13,7 +13,7 @@ Every number here was **measured**. Targets are labelled as targets. Each result
 
 | Area | Tests |
 |---|---|
-| Dataset preprocessing, event grouping, partition separation | `tests/intelligence/test_leakage.py` (event-level stratified split, disjoint) |
+| Dataset preprocessing, event grouping, partition separation | `tests/intelligence/test_leakage.py` (event-level split, disjoint; chronological split keeps time order; dating recovers a known date) |
 | Horizon filtering, information-leakage prevention | `test_gate_keeps_only_cdms_available_at_horizon`, `test_future_cdms_cannot_change_features`, `test_final_risk_target_is_not_an_input`, scaler fitted on training rows only |
 | Risk transformations | `test_risk_transform_and_labels` |
 | Model artefact compatibility | `tests/physics/test_phase08_science.py::test_trained_artifacts_match_the_feature_code` |

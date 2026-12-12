@@ -85,3 +85,28 @@ def test_risk_transform_and_labels():
     assert ((ev["final_risk"] >= -6.0) == (ev["high_risk"] == 1)).all()
     low = ev[ev["final_risk"] < C.REG_FLOOR]
     assert (low["y_reg"] == C.REG_FLOOR).all()
+
+
+def test_chronological_split_keeps_time_order():
+    ev = event_table(synth(400))
+    rng = np.random.default_rng(1)
+    dates = pd.DataFrame({"tca_date": pd.Timestamp("2015-01-01") + pd.to_timedelta(rng.integers(0, 1800, len(ev)), "D")}, index=ev.index)
+    s = split_events(ev, dates)
+    t = dates["tca_date"]
+    assert t[s[s == "train"].index].max() <= t[s[s == "val"].index].min()
+    assert t[s[s == "val"].index].max() <= t[s[s == "test"].index].min()
+    assert abs((s == "train").mean() - 0.70) < 0.01 and len(s) == len(ev)
+
+
+def test_dating_recovers_a_known_date():
+    from intelligence.preprocessing.dating import recover_dates
+    rng = np.random.default_rng(0)
+    days = pd.date_range("2014-06-01", "2020-01-31")
+    sw = pd.DataFrame({"DATE": days, "F10": rng.integers(66, 200, len(days)).astype(float), "SSN": rng.integers(0, 150, len(days)).astype(float),
+                       "AP": rng.integers(0, 40, len(days)).astype(float), "F3M": rng.integers(69, 160, len(days)).astype(float)})
+    tca = days.get_loc(pd.Timestamp("2017-03-10"))
+    ttca = np.array([5.3, 3.1, 1.6, 0.4])
+    c = tca - np.floor(ttca).astype(int)
+    cdm = pd.DataFrame({"event_id": 7, "time_to_tca": ttca, **{k: sw[k].to_numpy()[c] for k in ("F10", "SSN", "AP", "F3M")}})
+    r = recover_dates(cdm, sw)
+    assert r.loc[7, "tca_date"] == pd.Timestamp("2017-03-10") and r.loc[7, "margin"] > 0

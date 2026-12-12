@@ -20,14 +20,14 @@ from app.live.classify import CLASSES
 from app.schemas.mission import Command
 
 GEV_COMMIT = "c4c9ecc3c5ad6a9338bcd416d03473fb12fa6e11"
-WORKSPACE_PAGES = ("live", "overview", "cdm", "prediction", "decision", "digital-twin", "analytics", "logs", "settings")
+WORKSPACE_PAGES = ("live", "overview", "cdm", "current-cdm", "prediction", "decision", "digital-twin", "analytics", "logs", "settings")
 
 PROVENANCE = {
     "published_orbital_elements": "Element sets exactly as published by CelesTrak (OMM JSON / TLE), with their epoch.",
     "propagated_estimate": "Position/velocity computed by VYOMA with SGP4 from published elements at a UTC instant. An estimate, not an observation.",
     "public_telemetry": "Values received directly from NASA's public ISSLive feed (ISS only, opt-in).",
     "historical_cdm": "ESA Kelvins conjunction data messages used to train and evaluate the risk models (2019 release).",
-    "authorized_current_cdm": "Current CDMs from an authorised source. NOT connected in VYOMA: none are shown or fabricated.",
+    "authorized_current_cdm": "Current public CDMs from Space-Track.org (class cdm_public, account required): TCA, miss distance, Pc and object names as published. Shown as received, never fed to the Kelvins-trained models; no covariance is included.",
     "hypothetical_simulation": "Synthetic scenarios and digital-twin manoeuvre candidates. Never applied to real spacecraft.",
 }
 
@@ -67,6 +67,11 @@ DECLARATIONS = [
     {"name": "get_closest_approach", "kind": "read",
      "description": "Predicted closest approach (miss distance, time of closest approach, relative speed) between every pair of 2-4 catalogued objects over the next 24 h, from SGP4. Miss distance only: no covariance, so no collision probability.",
      "parameters": _obj({"norad_ids": {"type": "array", "items": {"type": "integer"}, "description": "2-4 NORAD numbers"}}, ["norad_ids"])},
+    {"name": "get_current_conjunctions", "kind": "read",
+     "description": "Current public conjunctions from Space-Track (cdm_public, cached; last few days) with debris detection: threat tier, threatened object, fragmentation source, published Pc and its trend. Pc values are Space-Track's published numbers.",
+     "parameters": _obj({"query": {"type": "string", "description": "object name or NORAD number to filter by; empty for all"},
+                         "debris_only": {"type": "boolean", "description": "only conjunctions involving debris (default true)"},
+                         "limit": {"type": "integer", "description": "1-20, default 8"}})},
     {"name": "select_spacecraft", "kind": "action",
      "description": "Select a catalogued spacecraft on both laptops (live monitoring).",
      "parameters": _obj({"norad_id": {"type": "integer"}}, ["norad_id"])},
@@ -135,7 +140,9 @@ def _read(name, a, monitor):
     if name == "get_data_provenance":
         return {"kinds": PROVENANCE, "attribution": monitor.meta()["attribution"] if monitor else [],
                 "integration": f"God's Eye View components adapted at commit {GEV_COMMIT} (MIT)",
-                "not_available": ["current authorised CDMs", "collision probability for catalogue objects"]}
+                "not_available": ["covariance for current CDMs", "collision probability computed by VYOMA for catalogue objects"]}
+    if name == "get_current_conjunctions":
+        return _current_conjunctions(a)
     _need(monitor)
     if name == "get_catalogue":
         lim = a.get("limit", 20)
@@ -210,3 +217,30 @@ def _action(name, a, session, monitor):
         session.log("UI_NAVIGATE", f"Agent opened workspace page: {a['page']}")
         return {"tool": name, "kind": "action", "done": True, "page": a["page"]}, [("UI_NAVIGATE", {"page": a["page"], "source": "agent"})]
     raise ToolError(name)
+
+
+def _current_conjunctions(a: dict) -> dict:
+    """Read the cached Space-Track public CDMs (no network call here) and run debris detection on them."""
+    from app.live.debris import analyse
+    from app.live.spacetrack import _read_cache, group_events
+    lim = a.get("limit", 8)
+    if not 1 <= lim <= 20:
+        raise ToolError("'limit' must be 1-20")
+    cached = _read_cache()
+    if not cached:
+        raise ToolError("no Space-Track data cached yet (open the Current Conjunctions page or check the credentials)")
+    ev = group_events(cached["rows"])
+    deb = analyse(ev)
+    q = str(a.get("query", "")).strip().upper()
+    match = lambda objs: not q or any(q in str(o.get("name", "")).upper() or q == str(o.get("norad_id")) for o in objs)
+    if a.get("debris_only", True):
+        rows = [{k: c[k] for k in ("tier", "upcoming", "tca", "debris", "threatened", "sources", "latest_pc", "pc_trend", "latest_min_rng")}
+                for c in deb["conjunctions"] if match(c["debris"] + [c["threatened"]])]
+    else:
+        rows = [{k: e[k] for k in ("object_a", "object_b", "tca", "latest_pc", "max_pc", "latest_min_rng", "n_updates", "involves_debris")}
+                for e in ev if match([e["object_a"], e["object_b"]])]
+    return {"source": "Space-Track.org cdm_public (published values)", "fetched_utc_epoch": cached["fetched_utc_epoch"],
+            "debris_summary": deb["summary"], "top_breakup_sources": deb["sources"][:5], "tier_rule": deb["rule"],
+            "count": len(rows), "truncated": len(rows) > lim, "conjunctions": rows[:lim],
+            "units": {"latest_min_rng": "metres (inferred from the values)", "latest_pc": "probability (Space-Track)"},
+            "provenance": "authorized_current_cdm"}

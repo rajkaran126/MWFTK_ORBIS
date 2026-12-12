@@ -71,9 +71,10 @@ export function PredictionPage() {
       {res && sel && (
         <>
           {res.in_sample && <p className="warn-text banner">Event {res.event_id} belongs to the <b>{res.split}</b> split — the models saw it during training/selection, so this is an in-sample prediction. Use test events for genuine out-of-sample results.</p>}
+          <RecommendationCard res={res} />
           <div className="pred-top">
             <section className="gs-panel pred-hero">
-              <span className="muted small">Selected model (by validation PR-AUC): <b>{res.model_version}</b> · {sel.label}</span>
+              <span className="muted small">Deployed: <b>{res.model_version}</b> · alarm {sel.label} · risk value {res.models[res.regression_model ?? res.selected_model].label}</span>
               <div className="hero-row">
                 <div><span>Predicted final reported risk</span><b className="mono">10<sup>{(res.point_forecast_log10 ?? sel.predicted_final_log10_risk ?? NaN).toFixed(2)}</sup></b></div>
                 <div><span>Calibrated P(dangerous)</span><b className="mono">{sel.danger_probability_calibrated.toFixed(2)}</b></div>
@@ -93,8 +94,8 @@ export function PredictionPage() {
             <table className="log-table">
               <thead><tr><th>Model</th><th>Predicted final log10 risk</th><th>Calibrated P(dangerous)</th><th>Flag</th><th>Calibration</th><th>Test PR-AUC (all test events)</th></tr></thead>
               <tbody>{ORDER.filter((n) => res.models[n]).map((n) => { const m = res.models[n]; return (
-                <tr key={n} className={n === res.selected_model ? "sel" : ""}>
-                  <td><b>{n}</b> {m.label}{n === res.selected_model && <span className="tag" style={{ marginLeft: 6 }}>deployed</span>}</td>
+                <tr key={n} className={n === res.selected_model || n === res.regression_model ? "sel" : ""}>
+                  <td><b>{n}</b> {m.label}{n === res.selected_model && <span className="tag" style={{ marginLeft: 6 }}>alarm</span>}{n === (res.regression_model ?? res.selected_model) && <span className="tag" style={{ marginLeft: 6 }}>risk value</span>}</td>
                   <td className="mono">{m.predicted_final_log10_risk == null ? "— (classification only)" : m.predicted_final_log10_risk.toFixed(2)}</td><td className="mono">{m.danger_probability_calibrated.toFixed(3)}</td>
                   <td>{m.flag_dangerous ? <span className="kind k-command">DANGEROUS</span> : "—"}</td><td>{m.calibration_method}</td><td className="mono">{m.test_pr_auc.toFixed(3)}</td>
                 </tr>); })}</tbody>
@@ -127,6 +128,40 @@ export function ShapBars({ e }: { e: NonNullable<Prediction["explanation"]> }) {
         <span className="mono">{t.contribution >= 0 ? "+" : ""}{t.contribution.toFixed(3)}</span>
         <span className="muted small">{t.value === null ? "N/A" : t.value.toFixed(3)} · {t.kind}</span>
       </div>))}</div>
+  );
+}
+
+/** Primary per-event output: recommendation, confidence label, calibrated probability, reasons and risk history. */
+function RecommendationCard({ res }: { res: Prediction }) {
+  const r = res.recommendation;
+  if (!r) return <section className="gs-panel"><h2>Recommendation</h2><p className="muted small">No recommendation: the cost-sensitive policy for this horizon has not been computed (run <span className="mono">scripts/phase09-analysis.py</span>).</p></section>;
+  const tone = r.outcome === "NO_MANOEUVRE" ? "pass" : r.outcome === "HUMAN_REVIEW" ? "warn" : "fail";
+  const m = r.measured_on_test;
+  const t = res.eligible_time_to_tca, k = res.eligible_risk;
+  const W = 320, Hh = 70, x0 = Math.max(...t), x1 = Math.min(...t), y0 = -30, y1 = 0;
+  const px = (v: number) => (x0 === x1 ? W / 2 : ((x0 - v) / (x0 - x1)) * (W - 10) + 5), py = (v: number) => Hh - ((Math.max(v, y0) - y0) / (y1 - y0)) * (Hh - 10) - 5;
+  return (
+    <section className={`gs-panel rec rec-${tone}`} aria-label="Per-event recommendation">
+      <div className="rec-row">
+        <div>
+          <span className="muted small">Recommendation for event {res.event_id} at {res.horizon_days} days before closest approach</span>
+          <b className={`rec-outcome chip chip-${tone}`}>{r.outcome.replace(/_/g, " ")}</b>
+          <p className="small">Confidence <b className={`conf conf-${r.confidence.toLowerCase()}`}>{r.confidence}</b> · calibrated P(dangerous) <b className="mono">{r.danger_probability_calibrated.toFixed(3)}</b> ({res.models[r.model]?.label ?? r.model})</p>
+          <ul className="small">{r.reasons.map((x) => <li key={x}>{x}</li>)}</ul>
+          {m && <p className="muted small">On held-out test events, <b>{r.confidence}</b>-confidence decisions at this horizon: {m.n} events
+            {m.correct_rate != null ? `, automatic decisions right ${(m.correct_rate * 100).toFixed(1)} % of the time` : ""}, {m.missed_dangerous} dangerous missed, {m.referrals} referred ({m.referrals_dangerous} dangerous).</p>}
+        </div>
+        <figure className="rec-hist">
+          <svg width={W} height={Hh} role="img" aria-label="Reported risk of each eligible CDM over time">
+            <line x1={0} x2={W} y1={py(-6)} y2={py(-6)} className="rec-thr" />
+            <polyline fill="none" className="rec-line" points={t.map((v, i) => `${px(v)},${py(k[i])}`).join(" ")} />
+            {t.map((v, i) => <circle key={i} cx={px(v)} cy={py(k[i])} r={2.5} className="rec-dot" />)}
+          </svg>
+          <figcaption className="muted small">Risk history: reported log10 risk of the {t.length} eligible CDMs, {x0.toFixed(1)} → {x1.toFixed(1)} days before closest approach; dashed line = 1e-6.</figcaption>
+        </figure>
+      </div>
+      <p className="muted small">{r.note}</p>
+    </section>
   );
 }
 

@@ -10,6 +10,7 @@ export const GS_MODULES = [
   { path: "", label: "Mission Overview", icon: "◎" },
   { path: "live", label: "Live Monitoring", icon: "◉" },
   { path: "cdm", label: "CDM Intelligence", icon: "≡" },
+  { path: "current-cdm", label: "Current Conjunctions", icon: "⚠" },
   { path: "prediction", label: "AI Risk Prediction", icon: "∿" },
   { path: "decision", label: "Decision Center", icon: "◇" },
   { path: "digital-twin", label: "Orbital Digital Twin", icon: "⊕" },

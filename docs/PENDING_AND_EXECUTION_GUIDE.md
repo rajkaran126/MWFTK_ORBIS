@@ -24,7 +24,7 @@ Copy-Item .env.example .env      # then edit .env (see 1.2)
 ```
 VYOMA_OPERATOR_TOKEN=<a long password you choose>   # unlocks the Ground Station; if unset, a one-time token is printed at each start
 VYOMA_GEMINI_API_KEY=<key from aistudio.google.com/apikey>   # LLUVIA; leave empty to keep it "unavailable"
-VYOMA_GEMINI_MODEL=gemini-2.5-flash                 # change if Google renames the model
+VYOMA_GEMINI_MODEL=gemini-3.5-flash-lite            # gemini-2.5-flash is closed to new users (checked 2026-12-12)
 ```
 
 The other settings can stay at their defaults:

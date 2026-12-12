@@ -308,12 +308,41 @@ samples.
 *Why:* operators see real spacecraft with honest labels: published data, estimates and telemetry are never presented as each other.
 Details, attribution and measurements: [docs/GODS_EYE_VIEW_INTEGRATION.md](docs/GODS_EYE_VIEW_INTEGRATION.md).
 
+### 6.11 Current Conjunctions (Space-Track, real and current)
+
+* Public conjunction data messages from Space-Track.org (`cdm_public`, last 3 days), fetched by the server at most once
+  an hour with the credentials in `.env` (`SPACETRACK_IDENTITY`, `SPACETRACK_PASSWORD`) and cached in
+  `data/raw/spacetrack/`. Endpoint: `/api/spacetrack/cdm`.
+* Messages are grouped into conjunction events (same object pair and TCA; the two mirrored copies of each update are
+  kept once), each with its published Pc history; a filter shows debris conjunctions only.
+* Pc and minimum range are Space-Track's published values, not VYOMA outputs. These messages have no covariance, so
+  they are displayed, never fed to the Kelvins-trained models. Space-Track's user agreement limits redistribution.
+
+**Debris watch (catalogue-based debris detection, `backend/app/live/debris.py`).** On the same Space-Track events:
+every conjunction with an object typed DEBRIS is detected; the threatened object is identified (active payload, rocket
+body or other debris); each fragment is traced to its breakup source from its designation ("FENGYUN 1C DEB" ->
+FENGYUN 1C) and sources are ranked; the published Pc trend gives a display tier (HIGH: Pc >= 1e-3, or >= 1e-4 and
+rising >= 10x; ELEVATED: Pc >= 1e-4; MONITOR otherwise). The tiers are VYOMA's display rule, not an operational
+standard. LLUVIA can query it with the read-only tool `get_current_conjunctions` (cached data, no network call).
+
+### 6.12 LLUVIA assistant providers
+
+LLUVIA uses Google Gemini (`VYOMA_GEMINI_API_KEY`, default model `gemini-3.5-flash-lite`) and falls back to Groq (`VYOMA_GROQ_API_KEY`, default model `openai/gpt-oss-120b`,
+OpenAI-compatible chat completions) when Gemini fails or is not configured. Both run the same validated tools and rules;
+the answer reports which provider replied. Keys stay on the server.
+
 ## 7. Machine-learning protocol (why the numbers are trustworthy)
 
 * **Target:** the final reported risk of an event (CDM log10 risk, floor −30). Dangerous means ≥ −6.
 * **No leakage:** only CDMs at least *H* days before closest approach are used. The split is 70/15/15 by **event** (not
-  by message), and scalers are fitted on training data only.
-* **Model selection and calibration use the validation set only.** The test set is used once, for reporting.
+  by message) and **chronological**: dates are recovered from each CDM's space-weather values
+  ([docs/DATING.md](docs/DATING.md)). Scalers are fitted on training data only.
+* **Model selection** uses forward-chaining cross-validation over train + validation (always train on earlier events,
+  score later ones); calibration and thresholds use validation; early stopping uses the latest training events. The test
+  set is used once, for reporting. Result: the latest-CDM baseline won selection at every horizon and is the deployed
+  alarm; the learned models run alongside it in shadow mode.
+* **Per-event recommendation:** every prediction shows MANOEUVRE ASSESSMENT / NO MANOEUVRE / HUMAN REVIEW with a
+  High / Medium / Low confidence label, the calibrated probability of danger, the reasons and the event's risk history.
 * Every artefact (model card, scaler, calibration, thresholds) is versioned in `intelligence/trained_models/`.
 
 Details: [docs/SCIENTIFIC_METHODOLOGY.md](docs/SCIENTIFIC_METHODOLOGY.md).

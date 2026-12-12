@@ -2,7 +2,7 @@
 
 **Validation rules:**
 - **Horizons:** 144/120/96/72/48 h; eligible CDMs satisfy time-to-TCA ≥ H. The final reported risk is the target and never a feature (tested).
-- **Partitioning:** event-disjoint, training-only preprocessing, validation-only selection, calibration and thresholds; the test set is touched once. There are no real timestamps, so none were invented and the split is grouped, not chronological.
+- **Partitioning:** event-disjoint and chronological by recovered TCA date ([DATING.md](DATING.md)); training-only preprocessing; early stopping on the latest training events; calibration and thresholds on validation; model selection by forward-chaining cross-validation over train + validation; the test set is touched once.
 - **Metrics:** MAE, RMSE, precision, recall, F1, F2, PR-AUC (bootstrap CI), ROC-AUC, Brier, ECE, missed dangerous events, false-alert proxy, interval coverage and the ESA score (L = MSE_HR/F2) on the held-out split. These are not comparable to the challenge leaderboard.
 - **Log risk vs Pc:** log risk is not the same as a raw Pc, and the final reported risk is not an observed collision outcome.
 

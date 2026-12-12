@@ -91,3 +91,19 @@ async def agent_call(name: str, body: dict, request: Request, x_operator_token: 
         await request.app.state.hub.broadcast(session, kind, payload)
     await flush_events(request.app.state.hub, session)
     return result
+
+
+@router.get("/spacetrack/cdm")
+async def spacetrack_cdm():
+    """Current public CDMs from Space-Track (cached, at most one fetch per hour). 503 when not configured."""
+    from app.live.debris import analyse
+    from app.live.spacetrack import SpaceTrackError, fetch_cdm_public, group_events
+    try:
+        d = await fetch_cdm_public()
+    except SpaceTrackError as exc:
+        raise HTTPException(503, str(exc))
+    return {"provenance": "authorized_current_cdm", "source": "Space-Track.org cdm_public", "query_days": d["query_days"],
+            "fetched_utc_epoch": d["fetched_utc_epoch"], "age_s": d["age_s"], "stale": d["stale"], "count": len(d["rows"]),
+            "events": (ev := group_events(d["rows"])), "debris": analyse(ev), "cdms": d["rows"],
+            "notes": {"min_rng": "MIN_RNG as published; unit taken as metres (inferred from the values, not from Space-Track documentation)",
+                      "pc": "PC as published by Space-Track (collision probability), not a VYOMA model output"}}

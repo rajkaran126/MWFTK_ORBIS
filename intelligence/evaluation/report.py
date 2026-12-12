@@ -27,7 +27,7 @@ def write_report() -> str:
         lines += [f"## Horizon {H:g} days" + (" (mandatory 48 h)" if H == C.MANDATORY_HORIZON else ""), "",
                   f"Eligible events (train / val / test): {cov['train']['events_eligible']} / {cov['val']['events_eligible']} / "
                   f"{cov['test']['events_eligible']}; excluded for having no CDM ≥ {H:g} d before TCA: {m['excluded_no_eligible_cdm']}. "
-                  f"Selected on validation PR-AUC: **{m['selected_model']}**.", "",
+                  f"Deployed: alarm **{m['selected_model']}**, risk value **{m.get('regression_model', m['selected_model'])}**.", "",
                   "| Model | MAE | RMSE | MAE (dangerous) | ESA score (held-out) | PR-AUC [95% CI] | val PR-AUC | ROC-AUC | Precision | Recall | F2 | Missed dangerous | False-positive proxy | Brier | ECE | Calibration |",
                   "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
         for n, r in m["results"].items():
