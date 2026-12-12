@@ -1,4 +1,4 @@
-"""VYOMA Phase 08 backend benchmark — every number printed is measured on THIS machine, now.
+"""ORBIS Phase 08 backend benchmark — every number printed is measured on THIS machine, now.
 
     python scripts/benchmark.py                       # in-process engine timings only
     python scripts/benchmark.py --host 127.0.0.1:3000 # + live server: WebSocket sync, disconnect detection, server memory/CPU
@@ -85,7 +85,7 @@ def engines() -> dict:
 async def live(host: str, samples: int) -> dict:
     import urllib.request
     import websockets
-    url = f"ws://{host}/ws/mission/vyoma-default?role="
+    url = f"ws://{host}/ws/mission/orbis-default?role="
 
     def get(path):
         with urllib.request.urlopen(f"http://{host}{path}", timeout=10) as r:
@@ -127,7 +127,7 @@ async def live(host: str, samples: int) -> dict:
     for _ in range(20):
         cid = uuid.uuid4().hex
         t = time.perf_counter()
-        await gs.send(json.dumps({"type": "SELECT_OBJECT", "command_id": cid, "session_id": "vyoma-default", "payload": {"object_id": "VYM-1"}}))
+        await gs.send(json.dumps({"type": "SELECT_OBJECT", "command_id": cid, "session_id": "orbis-default", "payload": {"object_id": "VYM-1"}}))
         while True:
             m = json.loads(await gs.recv())
             if m.get("type") in ("COMMAND_ACK", "COMMAND_REJECTED") and m["payload"].get("command_id") == cid:
@@ -157,7 +157,7 @@ async def live(host: str, samples: int) -> dict:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--host", help="running VYOMA server, e.g. 127.0.0.1:3000 or 192.168.1.100:3000")
+    ap.add_argument("--host", help="running ORBIS server, e.g. 127.0.0.1:3000 or 192.168.1.100:3000")
     ap.add_argument("--samples", type=int, default=100)
     a = ap.parse_args()
     out = {"kind": "backend", "measured_at": time.strftime("%Y-%m-%dT%H:%M:%S"), "machine": socket.gethostname(),

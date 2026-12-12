@@ -95,8 +95,8 @@ export function GroundTrack({ mission, selState, multi }: { multi:boolean; missi
       const {id,angle:degrees}=(event as CustomEvent).detail;
       angle.current=id===mission.current.session?.live?.selected ? degrees : 0;
     };
-    window.addEventListener("vyoma:ona",onAngle);
-    return ()=>window.removeEventListener("vyoma:ona",onAngle);
+    window.addEventListener("orbis:ona",onAngle);
+    return ()=>window.removeEventListener("orbis:ona",onAngle);
   },[mission]);
   useEffect(()=>()=>{for(const obj of [rays,foot]) {obj.geometry.dispose();obj.material.dispose();}},[foot,rays]);
   useEffect(()=>()=>{track.geometry.dispose();track.material.dispose();},[track]);
@@ -250,7 +250,7 @@ export function ClickSelect({ mission, root, positions, mode }: {
           p.add(off).project(camera);
           if (Math.abs(p.z)<=1 && Math.hypot((p.x+1)*rect.width/2+rect.left-e.clientX,
               (1-p.y)*rect.height/2+rect.top-e.clientY)<14) {
-            window.dispatchEvent(new CustomEvent("vyoma:encounter",{detail:pair}));
+            window.dispatchEvent(new CustomEvent("orbis:encounter",{detail:pair}));
             return;
           }
         }
@@ -258,7 +258,7 @@ export function ClickSelect({ mission, root, positions, mode }: {
       if (best < 0) {
         if (live?.selected==null && !live?.inspect) return;
         setTracking(false);
-        window.dispatchEvent(new CustomEvent("vyoma:camera",{detail:"global"}));
+        window.dispatchEvent(new CustomEvent("orbis:camera",{detail:"global"}));
         if (live.inspect) void send("LIVE_INSPECT",{norad_ids:[]});
         void send("LIVE_SELECT",{norad_id:null});
         return;
@@ -277,14 +277,14 @@ export function ClickSelect({ mission, root, positions, mode }: {
           void send("LIVE_INSPECT", { norad_ids: next });
           if (sel == null || !next.includes(sel)) void send("LIVE_SELECT", { norad_id: next[0] });
         }
-        window.dispatchEvent(new CustomEvent("vyoma:camera", { detail: "global" }));
+        window.dispatchEvent(new CustomEvent("orbis:camera", { detail: "global" }));
       } else {
         const again = mission.current.session?.live?.selected === nid;
         if (mission.current.session?.live?.inspect?.norad_ids.length) void send("LIVE_INSPECT", { norad_ids: [] });
         if (!again) void send("LIVE_SELECT", { norad_id: nid });
-        window.dispatchEvent(new CustomEvent("vyoma:camera", { detail: "global" }));
+        window.dispatchEvent(new CustomEvent("orbis:camera", { detail: "global" }));
         setTracking(false);
-        if (again) window.dispatchEvent(new Event("vyoma:fit"));
+        if (again) window.dispatchEvent(new Event("orbis:fit"));
       }
     };
     el.addEventListener("pointerdown", onDown);

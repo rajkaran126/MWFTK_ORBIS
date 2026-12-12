@@ -11,7 +11,7 @@
 - **Why unclipped:** 99.2 % of clipped targets sit at the −6.001 floor, which makes a clipped interval degenerate. This was found and corrected during the work.
 - **Test coverage (nominal 90 %):** 92.5 % / 92.7 % / 91.4 % / 91.5 % / 92.3 % across the five horizons. Mean width 13.5 → 7.7 log10 units, shrinking as TCA approaches.
 - **Limitation:** coverage of dangerous events is only 0–18 %. Marginal coverage holds, but class-conditional coverage does not, and there are too few positives to calibrate per class.
-- **Served by the engine:** lower, median and upper bounds, measured coverage, completeness, number of eligible CDMs, an Isolation Forest novelty flag and low-confidence warnings.
+- **Served by the engine:** lower and upper bounds, measured coverage, completeness, number of eligible CDMs, an Isolation Forest novelty flag and low-confidence warnings. The range is widened where needed to contain the deployed risk value (B1 or RF), so the risk value and the range never disagree; widening can only raise coverage (measured on test: 93.4-98.1 %), and the policy and confidence labels use this same range.
 - **In the decision policy:** a confident model whose interval spans 1e-6 escalates to human review.
 - **UI:** the Prediction page shows an uncertainty bar and a reliability panel.
 

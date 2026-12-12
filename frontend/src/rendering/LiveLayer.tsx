@@ -15,6 +15,8 @@ import { markerMaterial } from "./markers";
 import { ClickSelect, GroundTrack, InspectLayer, LocalArc, OrbitRing } from "./LiveExtras";
 import type { MissionState, Vec3 } from "../types/mission";
 
+/** Debris-watch highlight by Space-Track tier (objects in an upcoming debris conjunction). */
+export const WATCH_COLORS: Record<string, string> = { HIGH: "#ff2d55", ELEVATED: "#ff9f0a", MONITOR: "#ffd60a" };
 export const LIVE_KEY = "LIVE"; // key of the selected live object in the scene's per-frame state map
 
 /** One timestamp per frame: every useFrame of a frame runs in one task, so the value is reset by a microtask after it.
@@ -75,7 +77,7 @@ export function LiveLayer({ mission, root, scaleRef, layer, mode }: {
   const flagged = useMemo(() => new Set((ms.session?.live?.screening?.events ?? []).map((e) => e.norad_id)), [ms.session?.live?.screening]);
   const inspected = useMemo(() => new Set(ms.session?.live?.inspect?.norad_ids ?? []), [ms.session?.live?.inspect]);
   const index = useMemo(() => new Map(entries.map((e, i) => [e.norad_id, i])), [entries]);
-  const baseSize = useMemo(() => entries.map((e, i) => (i === selIdx ? SELECTED_PX : inspected.has(e.norad_id) ? 11 : flagged.has(e.norad_id) ? 10 : e.freshness === "stale" ? 4 : DOT_PX)), [entries, selIdx, flagged, inspected]);
+  const baseSize = useMemo(() => entries.map((e, i) => (i === selIdx ? SELECTED_PX : inspected.has(e.norad_id) ? 11 : flagged.has(e.norad_id) ? 10 : e.debris_watch ? 9 : e.freshness === "stale" ? 4 : DOT_PX)), [entries, selIdx, flagged, inspected]);
   useEffect(() => {
     const col = points.geometry.getAttribute("color") as THREE.BufferAttribute;
     const c = new THREE.Color();
@@ -179,7 +181,7 @@ function SelectedModel({ mission, i, entry, root, points, active, scaleRef }: {
     }
     const k=units*M_PER_UNIT/(radius>0?radius*2:iss?110:11);
     g.scale.setScalar(k * scaleRef.current / M_PER_UNIT);
-    if (active) (window as any).__vyomaModelScale = k;
+    if (active) (window as any).__orbisModelScale = k;
     const size = points.geometry.getAttribute("size");
     if (size.getX(i) && g.children.length) { size.setX(i,0); size.needsUpdate = true; }
   });
@@ -193,14 +195,14 @@ function SelectedModel({ mission, i, entry, root, points, active, scaleRef }: {
 const GLB_BASIS = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
   new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0)));
 
-/** The selected catalogue object "pops out" as a model at true size: the VYOMA Blender satellite for payloads,
+/** The selected catalogue object "pops out" as a model at true size: the ORBIS Blender satellite for payloads,
  *  the Blender rocket body for rocket bodies, a small neutral fragment for other debris. */
 function CatalogueModel({ entry }: { entry: { name: string; class: string } }) {
   const rocket = /R\/B|ROCKET/i.test(entry.name);
   if (entry.class === "debris" && !rocket) {
     return <mesh><icosahedronGeometry args={[0.6, 0]} /><meshStandardMaterial color="#8d8f96" metalness={0.5} roughness={0.6} flatShading /></mesh>;
   }
-  return <GlbModel url={rocket ? "/assets/models/secondary-rocket-body.glb" : "/assets/models/vyoma-primary.glb"} />;
+  return <GlbModel url={rocket ? "/assets/models/secondary-rocket-body.glb" : "/assets/models/orbis-primary.glb"} />;
 }
 
 function GlbModel({ url }: { url: string }) {
@@ -227,7 +229,7 @@ function GlbModel({ url }: { url: string }) {
   return <group quaternion={GLB_BASIS}><primitive object={obj.clone} /></group>;
 }
 
-// ------------------------------------------------------------------ procedural ISS (original VYOMA model)
+// ------------------------------------------------------------------ procedural ISS (original ORBIS model)
 // Simplified geometry in metres (truss ~109 m along x, pressurised modules along y, zenith z). Joint axes follow the
 // public ISS configuration also used by God's Eye View's articulation: SARJ (alpha) turns each outboard truss about
 // the truss axis; each array's BGA (beta) turns the wing about its mast; TRRJ turns the main radiators.

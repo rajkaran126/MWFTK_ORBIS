@@ -15,6 +15,7 @@ from intelligence.deep_learning.gru import predict_gru
 from intelligence.feature_engineering.features import FEATURE_NAMES, add_derived, build_features, sequences
 from intelligence.inference import _Horizon
 from intelligence.preprocessing.cdm import event_table, gate, load_raw, split_events
+from intelligence.preprocessing.dating import event_dates
 from intelligence.uncertainty import quantile as UQ
 
 
@@ -22,8 +23,9 @@ from intelligence.uncertainty import quantile as UQ
 def dataset():
     df = add_derived(load_raw())
     ev = event_table(df)
-    rel = ev[ev["target_reliable"]]
-    return df, ev, rel, split_events(rel)
+    split = split_events(ev[ev["target_reliable"]], event_dates(df))  # same chronological split as training
+    rel = ev.loc[split.index]
+    return df, ev, rel, split
 
 
 def run(H: float, splits=("train", "val", "test")) -> dict:
@@ -57,6 +59,9 @@ def run(H: float, splits=("train", "val", "test")) -> dict:
             u = hz.card["uncertainty"]
             q = UQ.predict_quantiles(hz.quantile, X, u.get("floor", C.RISK_FLOOR))
             lo, med, hi = UQ.interval(q, u["conformal_q"], u.get("floor", C.RISK_FLOOR))
+            rm = hz.card.get("regression_model", hz.card["selected_model"])
+            if reg.get(rm) is not None:  # same range the live prediction shows: anchored on the risk value
+                lo, hi = UQ.anchor(lo, hi, reg[rm], C.REG_FLOOR)
             unc = {"lo": lo, "med": med, "hi": hi}
         out[s] = {"ids": ids, "X": X, "y_reg": rel.loc[ids, "y_reg"].to_numpy(), "y_final": rel.loc[ids, "final_risk"].to_numpy(),
                   "y": rel.loc[ids, "high_risk"].to_numpy(), "otype": rel.loc[ids, "c_object_type"].astype(str).to_numpy(),

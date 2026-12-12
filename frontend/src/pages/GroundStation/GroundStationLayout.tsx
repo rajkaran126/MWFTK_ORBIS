@@ -1,5 +1,6 @@
+import { Guard } from "../../components/ErrorBoundary";
 import { useEffect, useState } from "react";
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useMission } from "../../providers/MissionProvider";
 import { useReadiness } from "../../hooks/useReadiness";
 import "../../ground-station/gs.css";
@@ -10,6 +11,7 @@ export const GS_MODULES = [
   { path: "", label: "Mission Overview", icon: "◎" },
   { path: "live", label: "Live Monitoring", icon: "◉" },
   { path: "cdm", label: "CDM Intelligence", icon: "≡" },
+  { path: "current-cdm", label: "Current Conjunctions", icon: "⚠" },
   { path: "prediction", label: "AI Risk Prediction", icon: "∿" },
   { path: "decision", label: "Decision Center", icon: "◇" },
   { path: "digital-twin", label: "Orbital Digital Twin", icon: "⊕" },
@@ -29,7 +31,7 @@ function TopBar() {
   );
   return (
     <header className="gs-topbar" aria-label="Mission status">
-      <div className="tb-title">VYOMA Ground Station</div>
+      <div className="tb-title">ORBIS Ground Station</div>
       <div className="tb-item"><LinkBadge /></div>
       {item("Session", session?.session_id ?? "—")}
       {item("Server", connection === "open" ? (stale ? "stale" : "connected") : connection, live ? "ok" : "bad")}
@@ -61,14 +63,15 @@ function useAgentNavigation() {
 }
 
 export function GroundStationLayout() {
+  const path = useLocation().pathname;
   useAgentNavigation();
-  const [collapsed, setCollapsed] = useState(() => localStorage.getItem("vyoma.gsNav") === "collapsed");
-  useEffect(() => localStorage.setItem("vyoma.gsNav", collapsed ? "collapsed" : "open"), [collapsed]);
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem("orbis.gsNav") === "collapsed");
+  useEffect(() => { localStorage.setItem("orbis.gsNav", collapsed ? "collapsed" : "open"); }, [collapsed]);
   return (
     <div className={`gs${collapsed ? " is-collapsed" : ""}`}>
       <aside className="gs-nav">
         <div className="gs-nav-head">
-          <NavLink to="/" className="gs-brand" title="Back to homepage">{collapsed ? "V" : "VYOMA"}</NavLink>
+          <NavLink to="/" className="gs-brand" title="Back to homepage">{collapsed ? "V" : "ORBIS"}</NavLink>
           <button className="gs-collapse" onClick={() => setCollapsed((c) => !c)} aria-label={collapsed ? "Expand navigation" : "Collapse navigation"}>
             {collapsed ? "»" : "«"}
           </button>
@@ -84,9 +87,9 @@ export function GroundStationLayout() {
       </aside>
       <div className="gs-body">
         <PairingGate role="ground_station" />
-        <LluviaPanel />
+        <Guard name="LLUVIA assistant"><LluviaPanel /></Guard>
         <TopBar />
-        <main className="gs-main"><Outlet /></main>
+        <main className="gs-main"><Guard name="This page" resetKey={path}><Outlet /></Guard></main>
       </div>
     </div>
   );

@@ -138,3 +138,11 @@ b.ok { color: #15803d; } b.bad { color: #b42318; } b.warn { color: #b45309; }
 .unc-thr { position: absolute; top: -4px; width: 2px; height: 38px; background: #c8372d; }
 .unc-axis { position: absolute; top: 32px; font-size: 11px; color: #6b7080; transform: translateX(-50%); white-space: nowrap; }
 .unc-axis.l { left: 0; transform: none; } .unc-axis.r { right: 0; transform: none; } .unc-axis.t { color: #c8372d; }
+
+/* per-event recommendation card */
+.rec { border-left: 4px solid var(--line, #444); }
+.rec-pass { border-left-color: #3fb27f; } .rec-warn { border-left-color: #e0a526; } .rec-fail { border-left-color: #e05252; }
+.rec-row { display: flex; gap: 1.5rem; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; }
+.rec-outcome { display: inline-block; font-size: 1.5rem; margin: .35rem 0; padding: .2rem .7rem; }
+.conf { padding: 0 .4rem; border-radius: 3px; } .conf-high { background: #e3f4e8; color: #1d6b37; } .conf-medium { background: #fdf0d8; color: #8a5a00; } .conf-low { background: #fbe3e3; color: #9b1c1c; }
+.rec-hist { margin: 0; } .rec-thr { stroke: #e05252; stroke-dasharray: 4 3; } .rec-line { stroke: #6fb3ff; stroke-width: 1.5; } .rec-dot { fill: #6fb3ff; }

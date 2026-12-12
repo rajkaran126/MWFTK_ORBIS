@@ -72,7 +72,7 @@ export function Benchmark({ seconds, label, quality, camera }: { seconds: number
   const download = () => {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([JSON.stringify(res, null, 2)], { type: "application/json" }));
-    a.download = `vyoma-fps-${label}.json`;
+    a.download = `orbis-fps-${label}.json`;
     a.click();
   };
   return (

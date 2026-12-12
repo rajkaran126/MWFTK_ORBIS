@@ -38,9 +38,11 @@ CDM is ≥ 1 day before TCA (3,691 of 13,154) are excluded because their "final"
 sequences are built from usable CDMs only; events with none are excluded and counted. The 48 h horizon is mandatory.
 Automated tests (`tests/intelligence/test_leakage.py`) verify that altering future CDMs cannot change any feature.
 
-**Split.** Event-level, stratified by the dangerous label: 70 / 15 / 15 % (6,625 / 1,418 / 1,420 events, seed 2026).
-The dataset is anonymised (no absolute dates), so a chronological cross-event split is impossible — a grouped random
-split is used instead, which may be optimistic if conditions drift over time. No event appears in two partitions.
+**Split.** Event-level and **chronological** by recovered TCA date: the earliest 70 % of events train, the next 15 %
+validate, the latest 15 % test (6,409 / 1,374 / 1,373 events; train to 2018-06-24, validation to 2018-11-17, test to
+2020-01-04). The data has no calendar dates, so dates are recovered from the space-weather values each CDM carries —
+see [DATING.md](DATING.md) for the method and its reliability. 307 reliable events without space-weather values cannot
+be dated and are left out. No event appears in two partitions.
 
 **Preprocessing.** Per-CDM sequence features are median-imputed and standardised with statistics from training
 events only. XGBoost handles missing values natively.
@@ -50,14 +52,25 @@ events only. XGBoost handles missing values natively.
 * B1 — XGBoost (regressor + class-weighted classifier) on 36 engineered features (risk level/trend/variability,
   CDM count and spacing, miss distance, relative speed, covariance sizes and shrinkage, object type, space weather).
 * B2 — GRU (hidden 32) on variable-length packed sequences of 17 per-CDM inputs; joint MSE + weighted BCE loss;
-  Adam, early stopping on validation loss.
+  Adam, early stopping on the latest slice (by date) of the training events.
 * H — XGBoost on engineered features + the GRU's 32-d final hidden state. Training-set embeddings are produced by
   **5-fold cross-fitting** (each fold's GRU never saw the events it embeds), so the hybrid is not trained on in-sample
   GRU outputs. Validation/test embeddings come from the GRU trained on all training events.
 
-**Validation use.** Early stopping, probability calibration (isotonic vs Platt, chosen by validation Brier), the
-decision threshold (maximising F2 — missed dangerous events weighted above false alarms) and model selection
-(validation PR-AUC). The test set is used once per horizon for the reported metrics.
+**Early stopping.** On the latest ~1/7 (by date) of the training events, never on validation.
+
+**Validation use.** Probability calibration (isotonic vs Platt, chosen by validation Brier) and the decision threshold
+(maximising F2 — missed dangerous events weighted above false alarms).
+
+**Model selection.** Forward-chaining cross-validation over train + validation: 4 date-ordered blocks, each fold trains
+on earlier blocks and is scored on the next (3 folds, 18–38 dangerous events scored depending on horizon). Pooled
+out-of-fold PR-AUC picks the alarm model; pooled MAE picks the risk-value model. The test set is used once per horizon
+for the reported metrics and never for selection.
+
+**Selection outcome.** The latest-CDM baseline (B0) won the cross-validation at every horizon, so it is the deployed
+alarm; XGBoost (6–3 days) and the random forest (2 days) give the risk value. On test the GRU had the highest PR-AUC at
+every horizon, but choosing it from that would be selection on test, so it stays in shadow mode. With so few dangerous
+events, no learned model is shown to beat the baseline reliably.
 
 **Metrics.** MAE, RMSE (all / dangerous events); precision, recall, F1, F2, PR-AUC with bootstrap 95 % CI, confusion
 matrix, missed dangerous events, false-positive recommendation proxy; Brier score and reliability bins.
@@ -70,6 +83,7 @@ GRU ("X-ray scan"). Attributions explain the model, not physical causation. Embe
 
 * Very few dangerous test events (11 at 48 h): confidence intervals are wide; model differences are mostly not
   significant, and validation-based selection is noisy.
-* Grouped random split instead of chronological split (no dates in the data).
+* The chronological split rests on recovered, approximate dates (see DATING.md); the 2018–2019 test period is the
+  hardest to date.
 * The false-positive count is a proxy, not real manoeuvres or propellant.
 * Synthetic scenarios use two-body motion; no atmospheric drag/SRP; no covariance, hence no collision probability.

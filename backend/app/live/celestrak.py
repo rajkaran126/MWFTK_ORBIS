@@ -36,7 +36,7 @@ GP_TTL_S, SATCAT_TTL_S, MIN_INTERVAL_S = 6 * 3600, 24 * 3600, 2 * 3600
 THROTTLE_HOLD_S, FAILURE_HOLD_S = 3600, 15 * 60
 MAX_BYTES = 16 * 1024 * 1024
 GROUP_RE = re.compile(r"^[A-Za-z0-9-]{1,40}$")
-USER_AGENT = "VYOMA-mission-server (educational satellite monitoring; cached per CelesTrak guidance)"
+USER_AGENT = "ORBIS-mission-server (educational satellite monitoring; cached per CelesTrak guidance)"
 
 
 @dataclass

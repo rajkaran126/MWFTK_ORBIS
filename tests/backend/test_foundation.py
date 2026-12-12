@@ -24,16 +24,16 @@ def test_ready_reports_components():
 
 def test_default_session():
     with client() as c:
-        assert c.get("/api/sessions/current").json()["session_id"] == "vyoma-default"
+        assert c.get("/api/sessions/current").json()["session_id"] == "orbis-default"
         assert c.get("/api/sessions/nope").status_code == 404
 
 
 def test_ws_two_clients_share_session():
     with client() as c:
-        with c.websocket_connect("/ws/mission/vyoma-default?role=simulator") as a:
+        with c.websocket_connect("/ws/mission/orbis-default?role=simulator") as a:
             snap_a = a.receive_json()
             assert snap_a["type"] == "SESSION_SNAPSHOT"
-            with c.websocket_connect("/ws/mission/vyoma-default?role=ground_station") as b:
+            with c.websocket_connect("/ws/mission/orbis-default?role=ground_station") as b:
                 snap_b = b.receive_json()
                 assert snap_b["session_id"] == snap_a["session_id"]
                 # presence (and Mission Link status) messages arrive in order; wait for the one after B joined

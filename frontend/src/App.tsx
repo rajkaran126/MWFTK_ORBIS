@@ -7,6 +7,7 @@ import { GroundStationLayout, ModulePlaceholder } from "./pages/GroundStation/Gr
 import { EmptyState, MissionOverview } from "./ground-station/Overview";
 import { EventLogs } from "./ground-station/EventLogs";
 import { CdmIntelligence } from "./ground-station/CdmIntelligence";
+import { CurrentCdm } from "./ground-station/CurrentCdm";
 import { PredictionPage } from "./ground-station/Prediction";
 import { Analytics } from "./ground-station/Analytics";
 import { SystemSettings } from "./ground-station/SystemSettings";
@@ -22,6 +23,7 @@ export function App() {
       <Route path="/ground-station" element={<GroundStationLayout />}>
         <Route index element={<MissionOverview />} />
         <Route path="cdm" element={<CdmIntelligence />} />
+        <Route path="current-cdm" element={<CurrentCdm />} />
         <Route path="prediction" element={<PredictionPage />} />
         <Route path="decision" element={<DecisionCenter />} />
         <Route path="digital-twin" element={<DigitalTwin />} />

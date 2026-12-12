@@ -43,8 +43,8 @@ export function CatalogueOverlay({ layer, root, mission, points, index, mode }: 
   const target=useRef<number[] | null>(null);
   useEffect(()=>{
     const aim=(event:Event)=>{ target.current=(event as CustomEvent).detail; };
-    window.addEventListener("vyoma:ground",aim);
-    return ()=>window.removeEventListener("vyoma:ground",aim);
+    window.addEventListener("orbis:ground",aim);
+    return ()=>window.removeEventListener("orbis:ground",aim);
   },[]);
   useEffect(() => {
     canvas.style.cssText = "display:block;width:100%;height:100%;pointer-events:none";

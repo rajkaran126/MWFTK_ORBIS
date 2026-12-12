@@ -5,7 +5,7 @@ import type { DecisionState,
   ClientRole, CommandResult, CommandType, MissionState, ServerEvent, SessionSnapshot,
 } from "../types/mission";
 
-const DEFAULT_SESSION = "vyoma-default";
+const DEFAULT_SESSION = "orbis-default";
 const HEARTBEAT_MS = 2000;
 const STALE_MS = 2500; // no message for this long => state is stale
 const COMMAND_TIMEOUT_MS = 5000;
@@ -21,7 +21,7 @@ export function roleForPath(path: string): ClientRole {
 }
 
 /** Mission Link device token for this browser and role (issued by pairing; kept in localStorage). */
-export const deviceKey = (role: ClientRole) => `vyoma.device.${role}`;
+export const deviceKey = (role: ClientRole) => `orbis.device.${role}`;
 
 function wsUrl(role: ClientRole) {
   const proto = location.protocol === "https:" ? "wss" : "ws";
@@ -30,7 +30,7 @@ function wsUrl(role: ClientRole) {
 /** Device token sent as a WebSocket subprotocol (kept out of URLs and server access logs). */
 function wsProtocols(role: ClientRole): string[] {
   const dev = typeof localStorage !== "undefined" ? localStorage.getItem(deviceKey(role)) : null;
-  return dev && /^[0-9a-f-]{36}$/i.test(dev) ? ["vyoma", `device.${dev}`] : ["vyoma"];
+  return dev && /^[0-9a-f-]{36}$/i.test(dev) ? ["orbis", `device.${dev}`] : ["orbis"];
 }
 const LINK_TIMEOUT_MS = 6000; // Mission Link: no server traffic for 6 s => connection lost, reconnect
 
@@ -95,20 +95,26 @@ export function MissionProvider({ children }: { children: ReactNode }) {
       ws.onopen = () => {
         attempt.current = 0;
         setState((s) => ({ ...s, connection: "open" }));
-        hb = setInterval(() => {
-          if (ws.readyState !== 1) return;
-          ws.send(JSON.stringify({
-            type: "HEARTBEAT",
-            client_ts: performance.now(),
-            client_epoch_ms: Date.now(),
-            rtt_ms: lastRttMs,
-            clock_offset_ms: lastClockOffsetMs,
-            applied_revision: acked >= 0 ? acked : undefined,
-            generation: genRef.current ?? undefined,
-          }));
-        }, HEARTBEAT_MS);
+        hb = setInterval(beat, HEARTBEAT_MS);
+      };
+      let lastBeat = performance.now();
+      const beat = () => {
+        if (ws.readyState !== 1) return;
+        lastBeat = performance.now();
+        ws.send(JSON.stringify({
+          type: "HEARTBEAT",
+          client_ts: lastBeat,
+          client_epoch_ms: Date.now(),
+          rtt_ms: lastRttMs,
+          clock_offset_ms: lastClockOffsetMs,
+          applied_revision: acked >= 0 ? acked : undefined,
+          generation: genRef.current ?? undefined,
+        }));
       };
       ws.onmessage = (e) => {
+        // Chrome delays timers in hidden tabs (a second tab in the same window), which starved the interval heartbeat
+        // and dropped the link every ~20 s; incoming messages are still handled promptly, so answer them when overdue.
+        if (performance.now() - lastBeat > HEARTBEAT_MS) beat();
         const msg = JSON.parse(e.data) as ServerEvent;
         if (msg.type === "LINK_REFUSED") {
           setState((s) => ({ ...s, linkRefused: msg.payload as { reason: string; code: number } }));
@@ -220,6 +226,12 @@ export function MissionProvider({ children }: { children: ReactNode }) {
         clearInterval(hb);
         failPending("connection lost");
         if (disposed) return;
+        if (ev.code === 4000) {
+          // a newer connection of this role from this browser (another tab or window) took over: stop here instead of
+          // reconnecting, or the two tabs would keep replacing each other
+          setState((s) => ({ ...s, connection: "closed", stale: true, linkRefused: { reason: "This role is now open in another tab or window on this computer", code: 4000 } }));
+          return;
+        }
         // not paired / refused: retry slowly (pairing reloads the page); otherwise exponential backoff
         const refused = ev.code === 4401 || ev.code === 4403 || ev.code === 4409;
         const delay = refused ? 5000 : Math.min(10000, 500 * 2 ** attempt.current++);
@@ -227,7 +239,8 @@ export function MissionProvider({ children }: { children: ReactNode }) {
         retry = setTimeout(connect, delay);
       };
     };
-    connect();
+    // first connect on the next tick: React's development double-mount then never opens a throw-away connection
+    retry = setTimeout(connect, 0);
 
     // Stale-state watchdog: genuine indicator, also disables consequential controls.
     const watchdog = setInterval(() => {

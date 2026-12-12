@@ -33,9 +33,9 @@
 ## Data engineering (§7.4)
 | Item | Before | After |
 |---|---|---|
-| Event grouping, temporal sort, horizon gate, event-disjoint stratified split, training-only scaler | VERIFIED (`preprocessing/cdm.py`, tests/intelligence) | VERIFIED |
+| Event grouping, temporal sort, horizon gate, event-disjoint chronological split (recovered dates), training-only scaler | VERIFIED (`preprocessing/cdm.py`, tests/intelligence) | VERIFIED |
 | Imputation (median for sequences; native NaN in XGBoost; median imputer for RF/LR) | PARTIAL | VERIFIED |
-| Chronological split | NOT-REQ: the Kelvins data has no absolute timestamps (only time_to_tca); none were invented | NOT-REQ (documented) |
+| Chronological split | VERIFIED: dates recovered from the CDMs' space-weather values (`preprocessing/dating.py`, docs/DATING.md); split and forward-chaining selection follow them | VERIFIED (approximate dates, documented) |
 | Class weighting; no oversampling of validation/test; no SMOTE | VERIFIED | VERIFIED |
 
 ## Orbital mechanics (§7.5, 7.6)

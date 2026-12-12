@@ -12,13 +12,14 @@ real network performance metrics, connection history, readiness checks and conne
 * Clients acknowledge the session revision they have applied (ACK). "Synchronised" requires both laptops online and
   both acknowledgements at the current revision (or within the configured tolerance).
 
-Active presence lives in runtime memory; optional Supabase/PostgreSQL schema is provided in
-supabase/migrations/20261212000000_mission_link.sql for durable persistence and RLS.
+Active presence lives in runtime memory; pairings are kept as fingerprints in the pairing file
+(ORBIS_LINK_STORE). The database schema is main's supabase/migrations (no separate Mission Link tables).
 """
 from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import math
 import secrets
 import time
@@ -117,11 +118,17 @@ class Peer:
     degraded_logged: bool = False
 
 
+def _key(token: str | None) -> str:
+    """Devices are stored by a SHA-256 fingerprint of their token; the token itself is never kept on disk."""
+    return hashlib.sha256((token or "").encode()).hexdigest()
+
+
 class MissionLink:
     def __init__(
         self,
         operator_token: str,
         required: bool = True,
+        store=None,
         *,
         pair_code_ttl_s: float = PAIR_CODE_TTL_S,
         heartbeat_s: float = HEARTBEAT_S,
@@ -136,8 +143,15 @@ class MissionLink:
         self.degraded_s = degraded_s
         self.timeout_s = timeout_s
         self.sync_lag_tolerance = sync_lag_tolerance
-        self.devices: dict[str, Device] = {}
-        self.holder: dict[str, str] = {}  # role -> device token
+        self._store = store  # optional Path: pairings survive server restarts (no re-pairing after a restart)
+        self.devices: dict[str, Device] = {}  # fingerprint -> device (Device.token holds the fingerprint)
+        self.holder: dict[str, str] = {}  # role -> device fingerprint
+        if store is not None and store.exists():
+            try:
+                for d in json.loads(store.read_text(encoding="utf-8")):
+                    self.devices[d["token"]] = Device(d["token"], d["role"], d["paired_at"], device_name=d.get("device_name", ""))
+            except (ValueError, KeyError, TypeError):
+                self.devices = {}  # unreadable file: pair again
         self._code_rec: _PairingCodeRecord | None = None
         self.peers: dict[str, Peer] = {}  # client_id -> peer
         self.events: deque[dict] = deque(maxlen=MAX_EVENTS)
@@ -163,7 +177,7 @@ class MissionLink:
         return dev
 
     def new_code(self, device_token: str) -> dict:
-        dev = self.devices.get(device_token)
+        dev = self.device(device_token)
         if dev is None or dev.role != "ground_station":
             raise LinkError("only the paired Ground Station can issue a pairing code", 4403)
         code = f"{secrets.randbelow(1_000_000):06d}"
@@ -227,10 +241,20 @@ class MissionLink:
                 replaced_prev = True
         self.holder.pop(role, None)
         dev = Device(str(uuid.uuid4()), role, time.time(), device_name=device_name or role.replace("_", " ").title())
-        self.devices[dev.token] = dev
+        self.devices[_key(dev.token)] = Device(_key(dev.token), role, dev.paired_at, device_name=dev.device_name)
         if replaced_prev:
             self._record_event("ROLE_REPLACED", role=role, device_id=dev.token)
-        return dev
+        self._save()
+        return dev  # the real token goes to the device once; only its fingerprint is kept
+
+    def device(self, token: str | None) -> Device | None:
+        return self.devices.get(_key(token))
+
+    def _save(self) -> None:
+        if self._store is not None:
+            self._store.parent.mkdir(parents=True, exist_ok=True)
+            self._store.write_text(json.dumps([{"token": d.token, "role": d.role, "paired_at": d.paired_at, "device_name": d.device_name}
+                                               for d in self.devices.values()]), encoding="utf-8")
 
     def unpair(self, role: str) -> None:
         for tok, d in list(self.devices.items()):
@@ -241,6 +265,7 @@ class MissionLink:
                 self._reconnects_by_device.pop(tok, None)
         self.holder.pop(role, None)
         self._record_event("DEVICE_UNPAIRED", role=role)
+        self._save()
 
     # ------------------------------------------------------------------ connections
     def admit(self, client_id: str, role: str, device_token: str | None) -> str | None:
@@ -250,7 +275,7 @@ class MissionLink:
             if role in LINK_ROLES:
                 self._record_event("DEVICE_CONNECTED", role=role, device_id=device_token, client_id=client_id)
             return None
-        dev = self.devices.get(device_token or "")
+        dev = self.device(device_token)
         if dev is None or dev.role != role:
             raise LinkError(f"{role.replace('_', ' ')} is not paired", 4401)
         replaced = next((p.client_id for p in self.peers.values() if p.role == role), None)
@@ -484,7 +509,7 @@ class MissionLink:
              "detail": getattr(predictions, "status", "unavailable") if predictions is not None else "unavailable"},
             {"id": "gemini_assistant", "label": "LLUVIA / Gemini API", "required": False,
              "status": "READY" if gemini_available else "OPTIONAL",
-             "detail": "configured" if gemini_available else "VYOMA_GEMINI_API_KEY not set"},
+             "detail": "configured" if gemini_available else "ORBIS_GEMINI_API_KEY not set"},
         ]
         mandatory_ready = all(i["status"] == "READY" for i in items if i["required"])
         return {

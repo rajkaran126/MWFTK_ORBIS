@@ -64,7 +64,7 @@ def _build(scenario_id, name, category, description, miss_km, crossing_deg, tca_
         epoch_utc="2026-12-10T00:00:00Z", duration_s=tca_s + 1800.0, design_tca_s=tca_s,
         design_miss_km=miss_km,
         objects=(
-            ObjectDef("VYM-1", "VYOMA-1 (synthetic)", "primary", r_p0, v_p0, "vyoma-primary"),
+            ObjectDef("VYM-1", "ORBIS-1 (synthetic)", "primary", r_p0, v_p0, "orbis-primary"),
             ObjectDef("OBJ-2", sec_name, "secondary", r_s0, v_s0, "secondary-rocket-body"),
         ),
         notes=list(notes), covariance=covariance,

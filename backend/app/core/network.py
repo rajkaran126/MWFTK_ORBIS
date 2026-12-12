@@ -2,7 +2,7 @@
 
 Pure ASGI middleware, so it covers HTTP *and* WebSocket connections. By default only loopback, RFC 1918 private,
 link-local and IPv6 unique-local clients are accepted; anything else gets 403 (HTTP) or a refused handshake (WS).
-Set VYOMA_ALLOW_PUBLIC_CLIENTS=true only behind a proper reverse proxy with its own authentication.
+Set ORBIS_ALLOW_PUBLIC_CLIENTS=true only behind a proper reverse proxy with its own authentication.
 """
 import ipaddress
 import json
@@ -38,7 +38,7 @@ class PrivateNetworkOnly:
                 if scope["type"] == "websocket":
                     await send({"type": "websocket.close", "code": 4403})
                     return
-                body = json.dumps({"detail": "VYOMA accepts clients from private networks only"}).encode()
+                body = json.dumps({"detail": "ORBIS accepts clients from private networks only"}).encode()
                 await send({"type": "http.response.start", "status": 403, "headers": [(b"content-type", b"application/json")]})
                 await send({"type": "http.response.body", "body": body})
                 return

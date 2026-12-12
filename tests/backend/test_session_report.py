@@ -36,8 +36,8 @@ LINK = {"state": "synchronised", "revision": 7, "required": True, "pairing_code_
 
 def test_report_is_deterministic_and_labelled():
     s = _session()
-    d1 = collect(s, None, LINK, {"available": False, "reason": "VYOMA_GEMINI_API_KEY is not set on the server"})
-    d2 = collect(s, None, LINK, {"available": False, "reason": "VYOMA_GEMINI_API_KEY is not set on the server"})
+    d1 = collect(s, None, LINK, {"available": False, "reason": "ORBIS_GEMINI_API_KEY is not set on the server"})
+    d2 = collect(s, None, LINK, {"available": False, "reason": "ORBIS_GEMINI_API_KEY is not set on the server"})
     md1, md2 = to_markdown(d1, "2026-12-12T10:30:00Z"), to_markdown(d2, "2026-12-12T10:30:00Z")
     assert md1 == md2  # same data -> byte-identical report
     for heading in ("Mission Link", "Catalogue", "Conjunction inspection (PREDICTION)", "Hypothetical what-if (HYPOTHETICAL)",
@@ -63,8 +63,8 @@ def test_report_endpoint_formats_and_access():
     with TestClient(app) as c:
         r = c.get("/api/reports/session")
         assert r.status_code == 200 and r.headers["content-type"].startswith("text/markdown")
-        assert "attachment" in r.headers["content-disposition"] and r.text.startswith("# VYOMA session report")
-        assert c.get("/api/reports/session?format=json").json()["session"]["session_id"] == "vyoma-default"
+        assert "attachment" in r.headers["content-disposition"] and r.text.startswith("# ORBIS session report")
+        assert c.get("/api/reports/session?format=json").json()["session"]["session_id"] == "orbis-default"
         assert c.get("/api/reports/session?format=pdf").status_code == 422
         app.state.link.required = True
         try:

@@ -14,8 +14,8 @@ import "./context.css";
 
 function aimAt(hit:Joint) {
   setTracking(false);
-  window.dispatchEvent(new CustomEvent("vyoma:camera",{detail:"global"}));
-  window.dispatchEvent(new CustomEvent("vyoma:ground",{detail:hit.point}));
+  window.dispatchEvent(new CustomEvent("orbis:camera",{detail:"global"}));
+  window.dispatchEvent(new CustomEvent("orbis:ground",{detail:hit.point}));
 }
 function Encounter({hit,now,names,close,pair,inspect,scenario}:{
   hit?:Joint; now:number; names:Map<string,string>; close:()=>void;
@@ -82,7 +82,7 @@ export function ContextPanel({inspectPair,viewed}: {viewed?:InspectPair; inspect
   const [ona,setOna]=useState(0);
   useEffect(()=>{setRadius(3);setOna(0);},[active,kind]);
   useEffect(()=>{
-    window.dispatchEvent(new CustomEvent("vyoma:ona",{detail:{id:active,angle:kind==="LEO"?ona:0}}));
+    window.dispatchEvent(new CustomEvent("orbis:ona",{detail:{id:active,angle:kind==="LEO"?ona:0}}));
   },[active,kind,ona]);
   const [history,setHistory] = useState<History>({});
   const [notes,setNotes] = useState<Record<number,string>>({}), [writing,setWriting] = useState(false);
@@ -90,8 +90,8 @@ export function ContextPanel({inspectPair,viewed}: {viewed?:InspectPair; inspect
   const [error,setError] = useState("");
   useEffect(()=>{
     const sync = ()=>setFollowing(tracking.on);
-    window.addEventListener("vyoma:tracking",sync);
-    return ()=>window.removeEventListener("vyoma:tracking",sync);
+    window.addEventListener("orbis:tracking",sync);
+    return ()=>window.removeEventListener("orbis:tracking",sync);
   },[]);
   useEffect(()=>{
     if (!sample) return;
@@ -115,7 +115,7 @@ export function ContextPanel({inspectPair,viewed}: {viewed?:InspectPair; inspect
   const limit = radii[radius], inside = near.filter(o=>o.distance<=limit);
   const revision=useElements([...ids.map(n=>entries[index.get(n) ?? -1]).filter(Boolean),...inside.map(row=>row.entry).filter(e=>!ids.includes(e.norad_id))]);
   const series = history[active] ?? [];
-  const globe = ()=>window.dispatchEvent(new CustomEvent("vyoma:camera",{detail:"global"}));
+  const globe = ()=>window.dispatchEvent(new CustomEvent("orbis:camera",{detail:"global"}));
   const choose = async (id:number|null, add=false) => {
     setPlaying(false);
     setError("");
@@ -180,7 +180,7 @@ export function ContextPanel({inspectPair,viewed}: {viewed?:InspectPair; inspect
   const [detail,setDetail]=useState<{hit?:Joint;pair?:InspectPair} | null>(null);
   const dismiss=()=>{
     setDetail(null);
-    window.dispatchEvent(new CustomEvent("vyoma:ground",{detail:null}));
+    window.dispatchEvent(new CustomEvent("orbis:ground",{detail:null}));
   };
   useEffect(()=>{dismiss();},[key,live?.inspect?.computed_utc]);
   useEffect(()=>{
@@ -190,10 +190,10 @@ export function ContextPanel({inspectPair,viewed}: {viewed?:InspectPair; inspect
       setDetail({pair});inspectPair(pair);
       document.querySelector(".ctx-body")?.scrollTo(0,0);
     };
-    window.addEventListener("vyoma:encounter",show);
-    return ()=>window.removeEventListener("vyoma:encounter",show);
+    window.addEventListener("orbis:encounter",show);
+    return ()=>window.removeEventListener("orbis:encounter",show);
   },[inspectPair]);
-  const openPair=(pair:InspectPair)=>window.dispatchEvent(new CustomEvent("vyoma:encounter",{detail:pair}));
+  const openPair=(pair:InspectPair)=>window.dispatchEvent(new CustomEvent("orbis:encounter",{detail:pair}));
   const pick=(hit:Joint)=>{
     const pair=live?.inspect?.pairs.find(p=>hit.ids.includes(String(p.a)) && hit.ids.includes(String(p.b)));
     setPlaying(false);setDetail({hit,pair});aimAt(hit);
@@ -227,10 +227,10 @@ export function ContextPanel({inspectPair,viewed}: {viewed?:InspectPair; inspect
       {!entry ? <button className="ctx-action" onClick={()=>setSearch(true)}>Search satellites and debris →</button> : <>
         <small>CelesTrak · NORAD {active}</small>
         <div className="ctx-stat"><div><small>Inclination</small><strong>{entry.element_set.inclination_deg.toFixed(2)}°</strong></div></div>
-        <button className="ctx-action" onClick={()=>{setTracking(false);globe();window.dispatchEvent(new Event("vyoma:fit"));}}>Orbital view ↗</button>
+        <button className="ctx-action" onClick={()=>{setTracking(false);globe();window.dispatchEvent(new Event("orbis:fit"));}}>Orbital view ↗</button>
         {!isDebris && <button className="ctx-action" onClick={async()=>{
           if (live?.selected!==active && !(await send("LIVE_SELECT",{norad_id:active})).ok) return;
-          globe(); setTracking(true); window.dispatchEvent(new Event("vyoma:model"));
+          globe(); setTracking(true); window.dispatchEvent(new Event("orbis:model"));
         }}>3D model ↗</button>}
         <div className="ctx-tools">
           <button aria-pressed={following} onClick={()=>{globe();if(live?.selected!==active)focus(active);setTracking(!following)}}>{following?"Following":"Follow"}</button>
@@ -273,7 +273,7 @@ export function ScenarioContext() {
   const active = list.find(o=>o.object_id===selected) ?? list[0];
   const conj = session?.conjunction;
   if (!active) return null;
-  const view = (detail:string) => window.dispatchEvent(new CustomEvent("vyoma:camera",{detail}));
+  const view = (detail:string) => window.dispatchEvent(new CustomEvent("orbis:camera",{detail}));
   return <aside className={"ctx ctx-scenario "+(closed?"ctx-closed ":"")+(active.role==="secondary"?"ctx-red":"")} aria-label="Context">
     <header><button className="ctx-title" aria-expanded={!closed} onClick={()=>setClosed(!closed)}>CONTEXT {closed?"＋":"−"}</button></header>
     {!closed && <div className="ctx-body">
@@ -289,8 +289,8 @@ export function ScenarioContext() {
       {list.map(o=><div className={"ctx-choice "+(o.role==="secondary"?"danger":"")} key={o.object_id}>
         <button aria-pressed={active===o} onClick={()=>{setTracking(false);void send("SELECT_OBJECT",{object_id:o.object_id})}}>● {o.name} <small>{o.role}</small></button>
       </div>)}
-      <button className="ctx-action" onClick={()=>{setTracking(false);view("global");window.dispatchEvent(new Event("vyoma:fit"))}}>Orbital view ↗</button>
-      <button className="ctx-action" onClick={()=>{view("global");setTracking(true);window.dispatchEvent(new Event("vyoma:model"))}}>3D model ↗</button>
+      <button className="ctx-action" onClick={()=>{setTracking(false);view("global");window.dispatchEvent(new Event("orbis:fit"))}}>Orbital view ↗</button>
+      <button className="ctx-action" onClick={()=>{view("global");setTracking(true);window.dispatchEvent(new Event("orbis:model"))}}>3D model ↗</button>
       {conj && <button className="ctx-pair" onClick={()=>{setTracking(false);view("conjunction")}}>Closest approach · T+{conj.tca_s.toFixed(1)} s · {conj.miss_km.toFixed(3)} km ↗</button>}
     </div>}
   </aside>;

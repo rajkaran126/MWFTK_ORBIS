@@ -9,13 +9,13 @@ from fastapi.testclient import TestClient
 from app.core.config import get_settings
 from app.main import app
 
-WS = "/ws/mission/vyoma-default?role="
-TOKEN = get_settings().vyoma_operator_token
+WS = "/ws/mission/orbis-default?role="
+TOKEN = get_settings().orbis_operator_token
 
 
 def send(ws, type_, gen=None, **payload):
     cid = uuid.uuid4().hex
-    msg = {"type": type_, "command_id": cid, "session_id": "vyoma-default", "payload": payload}
+    msg = {"type": type_, "command_id": cid, "session_id": "orbis-default", "payload": payload}
     if gen is not None:
         msg["generation"] = gen
     ws.send_json(msg)

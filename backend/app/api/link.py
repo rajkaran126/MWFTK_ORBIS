@@ -107,7 +107,7 @@ async def pair(body: Pair, request: Request):
 @router.post("/api/link/unpair")
 async def unpair(body: Unpair, request: Request):
     link = request.app.state.link
-    dev = link.devices.get(body.device_token)
+    dev = link.device(body.device_token)
     if dev is None or dev.role != "ground_station" or body.role not in ("simulator", "ground_station"):
         raise HTTPException(403, "only the paired Ground Station can unpair a device")
     link.unpair(body.role)
@@ -175,7 +175,7 @@ async def mission_pairing_code(mission_id: str, body: DeviceReq, request: Reques
 async def mission_device_release(mission_id: str, body: Unpair, request: Request):
     _session(request, mission_id)
     link = request.app.state.link
-    dev = link.devices.get(body.device_token)
+    dev = link.device(body.device_token)
     if dev is None or dev.role != "ground_station" or body.role not in ("simulator", "ground_station"):
         raise HTTPException(403, "only the paired Ground Station can release a device")
     link.unpair(body.role)

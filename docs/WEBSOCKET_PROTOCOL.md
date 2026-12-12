@@ -1,7 +1,7 @@
 # WebSocket Protocol (Phase 10P)
 
 Endpoint: `WS /ws/mission/{session_id}?role=simulator|ground_station|home|observer`
-Subprotocol: `vyoma`, `device.<uuid-token>` (keeps device tokens out of query strings and access logs).
+Subprotocol: `orbis`, `device.<uuid-token>` (keeps device tokens out of query strings and access logs).
 
 ## Envelope (server → client)
 ```json

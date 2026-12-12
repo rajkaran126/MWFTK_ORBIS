@@ -30,8 +30,8 @@ async def ready(request: Request) -> ReadinessResponse:
         "orbital_engine": ComponentStatus(status="ok", detail="two-body authoritative state; DOP853 (+J2 optional) digital twin; SGP4/TEME available"),
         "models": ComponentStatus(status=request.app.state.predictions.status, detail=request.app.state.predictions.detail),
         "operator_token": ComponentStatus(status="warning" if get_settings().operator_token_is_default else "ok",
-                                          detail="default token in use — set VYOMA_OPERATOR_TOKEN in .env" if get_settings().operator_token_is_default else "custom token configured"),
-        "network": ComponentStatus(status="ok", detail="public clients allowed" if get_settings().vyoma_allow_public_clients else "private-network clients only"),
+                                          detail="default token in use — set ORBIS_OPERATOR_TOKEN in .env" if get_settings().operator_token_is_default else "custom token configured"),
+        "network": ComponentStatus(status="ok", detail="public clients allowed" if get_settings().orbis_allow_public_clients else "private-network clients only"),
     }
     # The app can operate without a DB; only hard failures block readiness (warnings are shown, not blocking).
     ready_flag = all(c.status not in ("error",) for c in components.values())

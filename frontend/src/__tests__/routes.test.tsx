@@ -14,7 +14,7 @@ const at = (path: string) =>
 describe("routes", () => {
   it.each([
     ["/", "SIMULATION"],
-    ["/simulator", "VYOMA · Space Simulation"],
+    ["/simulator", "ORBIS · Space Simulation"],
     ["/ground-station/cdm", "CDM Intelligence"],
     ["/ground-station/settings", "System settings"],
   ])("%s renders", (path, text) => {

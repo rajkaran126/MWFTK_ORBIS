@@ -2,11 +2,11 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
-const backend = process.env.VYOMA_BACKEND ?? "http://127.0.0.1:8000";
+const backend = process.env.ORBIS_BACKEND ?? "http://127.0.0.1:8000";
 
 // Avoid Chrome net::ERR_CACHE_OPERATION_NOT_SUPPORTED on 206 Partial Content responses for local MP4s.
 const mediaCacheFix = {
-  name: "vyoma-media-cache-fix",
+  name: "orbis-media-cache-fix",
   configureServer(server: { middlewares: { use: (fn: (req: any, res: any, next: () => void) => void) => void } }) {
     server.middlewares.use((req, res, next) => {
       if (typeof req.url === "string" && req.url.startsWith("/assets/media/")) {

@@ -1,4 +1,4 @@
-"""VYOMA preflight (Phase 10 step 6): checks to run BEFORE starting the server for a demo.
+"""ORBIS preflight (Phase 10 step 6): checks to run BEFORE starting the server for a demo.
 
 Usage:
     .\\.venv\\Scripts\\python scripts\\preflight.py            # offline checks only
@@ -36,7 +36,7 @@ def read_env() -> dict[str, str]:
             if line and not line.startswith("#") and "=" in line:
                 k, v = line.split("=", 1)
                 env[k.strip().upper()] = v.strip().strip('"').strip("'")
-    env.update({k.upper(): v for k, v in os.environ.items() if k.upper().startswith(("VYOMA_", "DATABASE_", "SUPABASE_"))})
+    env.update({k.upper(): v for k, v in os.environ.items() if k.upper().startswith(("ORBIS_", "DATABASE_", "SUPABASE_"))})
     return env
 
 
@@ -77,27 +77,27 @@ def check_env(env):
 
 
 def check_operator_token(env):
-    t = env.get("VYOMA_OPERATOR_TOKEN", "")
+    t = env.get("ORBIS_OPERATOR_TOKEN", "")
     if t in ("", "change-me"):
-        return WARN, "VYOMA_OPERATOR_TOKEN not set: a new one-time token is printed at every server start"
+        return WARN, "ORBIS_OPERATOR_TOKEN not set: a new one-time token is printed at every server start"
     if len(t) < 12:
-        return WARN, f"VYOMA_OPERATOR_TOKEN is short ({len(t)} chars); use >= 12"
-    return OK, f"VYOMA_OPERATOR_TOKEN set ({len(t)} chars)"
+        return WARN, f"ORBIS_OPERATOR_TOKEN is short ({len(t)} chars); use >= 12"
+    return OK, f"ORBIS_OPERATOR_TOKEN set ({len(t)} chars)"
 
 
 def check_gemini_key(env):
-    k = env.get("VYOMA_GEMINI_API_KEY", "")
-    return (OK, "VYOMA_GEMINI_API_KEY set (LLUVIA available)") if k else (WARN, "VYOMA_GEMINI_API_KEY not set: LLUVIA will show 'unavailable'")
+    k = env.get("ORBIS_GEMINI_API_KEY", "")
+    return (OK, "ORBIS_GEMINI_API_KEY set (LLUVIA available)") if k else (WARN, "ORBIS_GEMINI_API_KEY not set: LLUVIA will show 'unavailable'")
 
 
 def check_link(env):
-    req = env.get("VYOMA_LINK_REQUIRED", "true").lower() not in ("0", "false", "no")
-    return (OK, "Mission Link pairing required") if req else (WARN, "VYOMA_LINK_REQUIRED=false: any browser can take a role (testing only)")
+    req = env.get("ORBIS_LINK_REQUIRED", "true").lower() not in ("0", "false", "no")
+    return (OK, "Mission Link pairing required") if req else (WARN, "ORBIS_LINK_REQUIRED=false: any browser can take a role (testing only)")
 
 
 def check_public(env):
-    pub = env.get("VYOMA_ALLOW_PUBLIC_CLIENTS", "false").lower() in ("1", "true", "yes")
-    return (WARN, "VYOMA_ALLOW_PUBLIC_CLIENTS=true: non-private networks accepted") if pub else (OK, "private-network clients only")
+    pub = env.get("ORBIS_ALLOW_PUBLIC_CLIENTS", "false").lower() in ("1", "true", "yes")
+    return (WARN, "ORBIS_ALLOW_PUBLIC_CLIENTS=true: non-private networks accepted") if pub else (OK, "private-network clients only")
 
 
 def check_models():
@@ -114,7 +114,7 @@ def check_models():
 
 def check_catalogue_cache(env):
     d = ROOT / "data" / "cache" / "celestrak"
-    groups = [g.strip() for g in env.get("VYOMA_LIVE_GROUPS", "stations,visual,gps-ops,weather,science,geo,iridium-33-debris,cosmos-2251-debris").split(",") if g.strip()]
+    groups = [g.strip() for g in env.get("ORBIS_LIVE_GROUPS", "stations,visual,gps-ops,weather,science,geo,iridium-33-debris,cosmos-2251-debris").split(",") if g.strip()]
     missing, ages = [], []
     for g in groups:
         f = d / f"gp-{g}.json"
@@ -142,7 +142,7 @@ def port_free(port: int) -> bool:
 def check_ports(prod: bool):
     ports = [3000] if prod else [8000, 3000]
     busy = [p for p in ports if not port_free(p)]
-    return (FAIL, f"port(s) in use: {busy} (another VYOMA running? stop it first)") if busy else (OK, f"ports free: {ports}")
+    return (FAIL, f"port(s) in use: {busy} (another ORBIS running? stop it first)") if busy else (OK, f"ports free: {ports}")
 
 
 def check_dist(prod: bool):
@@ -155,7 +155,7 @@ def check_dist(prod: bool):
 def check_online():
     try:
         req = urllib.request.Request("https://celestrak.org/NORAD/elements/gp.php?GROUP=stations&FORMAT=json", method="HEAD",
-                                     headers={"User-Agent": "VYOMA-preflight"})
+                                     headers={"User-Agent": "ORBIS-preflight"})
         with urllib.request.urlopen(req, timeout=10) as r:
             date = r.headers.get("Date")
         skew = abs(time.time() - email.utils.parsedate_to_datetime(date).timestamp()) if date else None
@@ -172,7 +172,7 @@ def check_online():
 
 
 def check_gemini_call(env):
-    key, model = env.get("VYOMA_GEMINI_API_KEY", ""), env.get("VYOMA_GEMINI_MODEL", "gemini-2.5-flash")
+    key, model = env.get("ORBIS_GEMINI_API_KEY", ""), env.get("ORBIS_GEMINI_MODEL", "gemini-2.5-flash")
     if not key:
         return SKIP, "no key"
     body = json.dumps({"contents": [{"role": "user", "parts": [{"text": "Reply with OK."}]}],
@@ -183,7 +183,7 @@ def check_gemini_call(env):
         with urllib.request.urlopen(req, timeout=20) as r:
             return (OK, f"Gemini {model} answered") if r.status == 200 else (FAIL, f"HTTP {r.status}")
     except urllib.error.HTTPError as e:
-        hint = {400: "bad request (model name?)", 403: "key rejected / API not enabled", 404: f"model '{model}' not found -> set VYOMA_GEMINI_MODEL",
+        hint = {400: "bad request (model name?)", 403: "key rejected / API not enabled", 404: f"model '{model}' not found -> set ORBIS_GEMINI_MODEL",
                 429: "quota exceeded"}.get(e.code, "")
         return FAIL, f"HTTP {e.code} {hint}".strip()
     except Exception as exc:
@@ -204,7 +204,7 @@ def run(online: bool, prod: bool, gemini: bool) -> list[tuple[str, str, str]]:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="VYOMA preflight")
+    ap = argparse.ArgumentParser(description="ORBIS preflight")
     ap.add_argument("--online", action="store_true", help="check CelesTrak reachability and clock skew")
     ap.add_argument("--prod", action="store_true", help="production mode (single port 3000, built frontend)")
     ap.add_argument("--gemini", action="store_true", help="make one minimal Gemini call to validate the key")
@@ -214,7 +214,7 @@ def main() -> int:
     if a.json:
         print(json.dumps([{"check": c, "status": s, "detail": d} for c, s, d in rows], indent=2))
     else:
-        print("\nVYOMA preflight\n")
+        print("\nORBIS preflight\n")
         for c, s, d in rows:
             print(f"  [{s:4}] {c:22} {d}")
         n = {k: sum(1 for _, s, _ in rows if s == k) for k in (OK, WARN, FAIL)}

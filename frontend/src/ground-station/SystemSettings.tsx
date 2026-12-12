@@ -5,7 +5,7 @@ import { useReadiness } from "../hooks/useReadiness";
 export function SystemSettings() {
   const { connection, session, latencyMs, seq, presence, stale } = useMission();
   const ready = useReadiness(5000);
-  const row = (k: string, v: React.ReactNode) => <tr><th>{k}</th><td>{v}</td></tr>;
+  const row = (k: string, v: React.ReactNode) => <tr key={k}><th>{k}</th><td>{v}</td></tr>;
   return (
     <div className="settings">
       <PairSimulatorPanel />

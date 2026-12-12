@@ -4,7 +4,7 @@ Status: **proposed**, to be built after Phase 05. Nothing here is implemented ye
 
 ## What it is, and what it is not
 
-VYOMA's SW-5 core uses two model families on **historical CDM time series** (no images):
+ORBIS's SW-5 core uses two model families on **historical CDM time series** (no images):
 
 | Model | Input | Output | Where it shows up in the simulation |
 |---|---|---|---|
@@ -19,7 +19,7 @@ the CDM models and must not be presented as the SW-5 risk predictor.
 * Real LEO conjunctions are found by **ground tracking** (radar/optical) → CDMs. A spacecraft's own camera is not
   how operators screen conjunctions.
 * At typical crossing speeds (5–15 km/s) and miss distances (hundreds of metres to km), the secondary crosses a
-  narrow camera field of view in **milliseconds** and is at most a few pixels. VYOMA's Scenario A (62° crossing,
+  narrow camera field of view in **milliseconds** and is at most a few pixels. ORBIS's Scenario A (62° crossing,
   ~10 km/s) would show essentially nothing on a camera.
 * So the vision demo needs a **low-relative-velocity (near co-orbital) scenario** — e.g. a defunct object drifting
   at tens of m/s relative speed — where an onboard camera genuinely sees it for minutes. This becomes an
@@ -27,11 +27,11 @@ the CDM models and must not be presented as the SW-5 risk predictor.
 
 ## Pipeline
 
-1. **Camera** — a virtual onboard camera rigidly attached to VYOMA-1 (fixed FOV, e.g. 20°, 1280×720), rendered
+1. **Camera** — a virtual onboard camera rigidly attached to ORBIS-1 (fixed FOV, e.g. 20°, 1280×720), rendered
    by the simulator from the server's authoritative state. Shown as a picture-in-picture "ONBOARD CAMERA
    (SIMULATED)" view.
 2. **Training data (synthetic, auto-labelled)** — Blender (now installed) renders thousands of frames with the
-   VYOMA models: random range (50 m–20 km), bearing, sun angle, Earth/limb/star backgrounds, motion blur,
+   ORBIS models: random range (50 m–20 km), bearing, sun angle, Earth/limb/star backgrounds, motion blur,
    sensor noise. Because the scene is generated, exact bounding boxes / centroids come for free from projection.
    Includes negatives (stars, Earth limb, glints) and sub-pixel point targets.
 3. **Model** — PyTorch detector, small enough for real time:

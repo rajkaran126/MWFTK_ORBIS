@@ -59,7 +59,7 @@ export const STATES: Record<FeatureKey, FeatureState> = {
 };
 
 export const FEATURES: FeatureKey[] = ["mars", "earth"];
-export const INTRO_KEY = "vyoma.introSeen";
+export const INTRO_KEY = "orbis.introSeen";
 
 export interface ExperienceOptions {
   playIntro: boolean;
@@ -490,7 +490,7 @@ export function mountExperience(root: HTMLElement, o: ExperienceOptions): Experi
   }
 
   // ---- boot (spec order) -----------------------------------------------------------------------
-  body.classList.add("vyoma-home");
+  body.classList.add("orbis-home");
   bgVideos.forEach((v) => {
     v.currentTime = 0;
   });
@@ -510,7 +510,7 @@ export function mountExperience(root: HTMLElement, o: ExperienceOptions): Experi
       cancelAnimationFrame(countRaf);
       timers.forEach(clearTimeout);
       cleanups.forEach((f) => f());
-      body.classList.remove("vyoma-home", "preload-complete", "intro-ready");
+      body.classList.remove("orbis-home", "preload-complete", "intro-ready");
       root.classList.remove("is-loading", "is-transitioning", "is-committing", "is-entering", "mask-revealing", "content-revealing", "no-intro");
       logo.classList.remove("is-docked", "is-settled");
       count.classList.remove("is-leaving");

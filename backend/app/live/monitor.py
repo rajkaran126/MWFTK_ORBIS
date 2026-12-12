@@ -10,6 +10,7 @@ No collision probability or CDM is ever derived from this public catalogue data.
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import time
 from datetime import datetime, timezone
@@ -41,8 +42,10 @@ def freshness(epoch: datetime, now: datetime) -> tuple[float, str]:
 
 
 class LiveMonitor:
-    def __init__(self, provider: CelesTrak, groups: list[str], iss_enabled: bool):
+    def __init__(self, provider: CelesTrak, groups: list[str], iss_enabled: bool, watch=None):
         self.provider, self.groups = provider, groups
+        self.watch = watch  # optional async () -> (OMM rows, {norad_id: debris-watch role}); Space-Track debris watch
+        self.watch_roles: dict[int, dict] = {}
         self.iss = IssTelemetry(iss_enabled)
         self.sets: list[ElementSet] = []
         self.index: dict[int, int] = {}
@@ -73,6 +76,19 @@ class LiveMonitor:
                     groups_of.setdefault(s.norad_id, []).append(g)
                     if s.norad_id not in by_id or s.epoch_utc > by_id[s.norad_id].epoch_utc:
                         by_id[s.norad_id] = s  # newest element set per object
+            if self.watch is not None:  # objects in upcoming Space-Track debris conjunctions, added if not already loaded
+                try:
+                    rows, self.watch_roles = await self.watch()
+                except Exception as exc:  # the debris watch must never break the catalogue
+                    log.warning("debris watch unavailable: %s", type(exc).__name__)
+                    rows = []
+                ws = parse_elements(json.dumps(rows), "debris-watch") if rows else []
+                self.feeds["debris-watch"] = {"group": "debris-watch", "records": len(ws), "source": "Space-Track gp (cached hourly)",
+                                              "fetched_at": None, "age_s": None, "error": None, "satcat_source": None, "satcat_error": None}
+                for s in ws:
+                    groups_of.setdefault(s.norad_id, []).append("debris-watch")
+                    if s.norad_id not in by_id or s.epoch_utc > by_id[s.norad_id].epoch_utc:
+                        by_id[s.norad_id] = s
             sets = sorted(by_id.values(), key=lambda s: (s.norad_id != 25544, s.name))
             now = datetime.now(timezone.utc)
             entries = []
@@ -89,7 +105,8 @@ class LiveMonitor:
                                                 "eccentricity": s.satrec.ecco, "inclination_deg": round(math.degrees(s.satrec.inclo), 4)},
                                 "epoch_age_days": round(age, 3), "freshness": fresh,
                                 "satcat": None if meta is None else {k: meta.get(k) for k in ("OBJECT_TYPE", "OPS_STATUS_CODE", "OWNER", "LAUNCH_DATE", "LAUNCH_SITE", "RCS")},
-                                "provenance": "published_orbital_elements"})
+                                "provenance": "published_orbital_elements",
+                                "debris_watch": self.watch_roles.get(s.norad_id)})
             self.sets, self.entries = sets, entries
             self.index = {s.norad_id: i for i, s in enumerate(sets)}
             self.prop = Propagator(sets)
@@ -110,7 +127,10 @@ class LiveMonitor:
         return {"catalogue_version": self.version, "objects": len(self.entries), "classes": counts, "class_colors": CLASS_COLORS,
                 "freshness": fresh, "freshness_rule": f"element epoch age: fresh < {FRESH_DAYS:g} d, aging < {STALE_DAYS:g} d, stale beyond",
                 "feeds": list(self.feeds.values()), "provider": self.provider.status(), "loaded_at": self.loaded_at,
-                "loading": self.loading, "attribution": ATTRIBUTION}
+                "loading": self.loading, "attribution": ATTRIBUTION,
+                "debris_watch": {"objects": sum(1 for e in self.entries if e.get("debris_watch")),
+                                 "source": "Space-Track cdm_public (upcoming debris conjunctions) + gp elements",
+                                 "note": "Highlight = object in an upcoming debris conjunction; Pc is Space-Track's published value."}}
 
     def entry(self, norad_id: int) -> dict | None:
         i = self.index.get(norad_id)

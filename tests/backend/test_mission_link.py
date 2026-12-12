@@ -80,7 +80,7 @@ def test_websocket_requires_pairing_when_enabled():
         lk = app.state.link
         lk.required, lk._operator_token = True, TOKEN
         try:
-            with c.websocket_connect("/ws/mission/vyoma-default?role=simulator") as ws:
+            with c.websocket_connect("/ws/mission/orbis-default?role=simulator") as ws:
                 m = ws.receive_json()
                 assert m["type"] == "LINK_REFUSED" and m["payload"]["code"] == 4401
             r = c.post("/api/link/claim", json={"operator_token": TOKEN})
@@ -88,7 +88,7 @@ def test_websocket_requires_pairing_when_enabled():
             code = c.post("/api/link/code", json={"device_token": gs}).json()["code"]
             sim = c.post("/api/link/pair", json={"code": code}).json()["device_token"]
             assert c.post("/api/link/pair", json={"code": code}).status_code == 403
-            with c.websocket_connect("/ws/mission/vyoma-default?role=simulator", subprotocols=["vyoma", f"device.{sim}"]) as ws:
+            with c.websocket_connect("/ws/mission/orbis-default?role=simulator", subprotocols=["orbis", f"device.{sim}"]) as ws:
                 snap = ws.receive_json()
                 assert snap["type"] == "SESSION_SNAPSHOT" and snap["payload"]["link"]["roles"]["simulator"]["online"]
                 ws.send_json({"type": "ACK", "revision": snap["revision"]})
@@ -149,12 +149,12 @@ def test_mission_scoped_endpoints_and_lluvia_link_tools():
         lk.required, lk._operator_token = True, TOKEN
         try:
             gs = c.post("/api/link/claim", json={"operator_token": TOKEN}).json()["device_token"]
-            code_res = c.post("/api/missions/vyoma-default/pairing-code", json={"device_token": gs})
+            code_res = c.post("/api/missions/orbis-default/pairing-code", json={"device_token": gs})
             assert code_res.status_code == 200 and len(code_res.json()["code"]) == 6
-            assert c.get("/api/missions/vyoma-default/presence").status_code == 200
-            assert c.get("/api/missions/vyoma-default/network").status_code == 200
-            assert c.get("/api/missions/vyoma-default/readiness").status_code == 200
-            snap = c.get("/api/missions/vyoma-default/snapshot")
+            assert c.get("/api/missions/orbis-default/presence").status_code == 200
+            assert c.get("/api/missions/orbis-default/network").status_code == 200
+            assert c.get("/api/missions/orbis-default/readiness").status_code == 200
+            snap = c.get("/api/missions/orbis-default/snapshot")
             assert snap.status_code == 200 and "link" in snap.json()
             assert c.get("/api/missions/unknown-id/presence").status_code == 404
             assert c.get("/api/link/history").status_code == 200

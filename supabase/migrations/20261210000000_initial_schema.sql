@@ -1,4 +1,4 @@
--- VYOMA initial schema. Applies to Supabase PostgreSQL or plain local PostgreSQL.
+-- ORBIS initial schema. Applies to Supabase PostgreSQL or plain local PostgreSQL.
 -- Provenance columns distinguish historical CDM data from synthetic simulation data.
 
 create extension if not exists pgcrypto;
@@ -181,4 +181,4 @@ create table if not exists audit_logs (
 create index if not exists audit_logs_session_idx on audit_logs(session_id, created_at);
 create unique index if not exists audit_logs_command_idx on audit_logs(command_id) where command_id is not null and accepted;
 
-insert into mission_sessions (id) values ('vyoma-default') on conflict do nothing;
+insert into mission_sessions (id) values ('orbis-default') on conflict do nothing;

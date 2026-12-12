@@ -42,7 +42,7 @@ export interface PerfSample { fps: number; minFps: number; p95FrameMs: number; f
 const SKY_ENABLED = typeof location === "undefined" || new URLSearchParams(location.search).get("sky") !== "off";
 const COLORS = { primary: "#7952cc", secondary: "#f0a830", marker: "#ffffff", candidateOk: "#22d3ee", candidateBad: "#ff5a4f", candidateApproved: "#67e8f9" };
 const MODEL_URL: Record<string, string> = {
-  "vyoma-primary": "/assets/models/vyoma-primary.glb",
+  "orbis-primary": "/assets/models/orbis-primary.glb",
   "secondary-rocket-body": "/assets/models/secondary-rocket-body.glb",
 };
 Object.values(MODEL_URL).forEach((u) => useGLTF.preload(u));
@@ -125,7 +125,7 @@ function Spacecraft({ id, model, live, scaleRef, label, showLabel, showVelocity,
     return pts;
   }, [color]);
   const _w = useMemo(() => new THREE.Vector3(), []);
-  const { scene } = useGLTF(MODEL_URL[model] ?? MODEL_URL["vyoma-primary"]);
+  const { scene } = useGLTF(MODEL_URL[model] ?? MODEL_URL["orbis-primary"]);
   const obj = useMemo(() => scene.clone(true), [scene]);
   const g = useRef<THREE.Group>(null);
   const body = useRef<THREE.Group>(null);
@@ -231,20 +231,20 @@ function CameraRig({ mode, live, mission, focusRef, scaleRef, root }: {
   const closeUp = useRef(false);
   useEffect(()=>{
     const request = ()=>{closeUp.current=true; fit.current=false;};
-    window.addEventListener("vyoma:model",request);
-    return ()=>window.removeEventListener("vyoma:model",request);
+    window.addEventListener("orbis:model",request);
+    return ()=>window.removeEventListener("orbis:model",request);
   },[]);
   const previousSet = useRef("");
   const groundTarget = useRef<[number,number] | null>(null);
   useEffect(()=>{
     const aim = (event:Event)=>{groundTarget.current=(event as CustomEvent).detail;};
-    window.addEventListener("vyoma:ground",aim);
-    return ()=>window.removeEventListener("vyoma:ground",aim);
+    window.addEventListener("orbis:ground",aim);
+    return ()=>window.removeEventListener("orbis:ground",aim);
   },[]);
   useEffect(()=>{
     const request = ()=>{fit.current=true;};
-    window.addEventListener("vyoma:fit",request);
-    return ()=>window.removeEventListener("vyoma:fit",request);
+    window.addEventListener("orbis:fit",request);
+    return ()=>window.removeEventListener("orbis:fit",request);
   },[]);
   const trackedSel = useRef<number | null>(null);
   const transition=useRef<THREE.Vector3 | null>(null);
@@ -361,7 +361,7 @@ function CameraRig({ mode, live, mission, focusRef, scaleRef, root }: {
       if (u >= 1) flight.current = null;
     }
     if (root.current) root.current.position.copy(focusRef.current).negate(); // floating origin
-    (window as any).__vyomaCam = { mode, cam: camera.position.toArray(), focus: focusRef.current.toArray(), scale: 1, hasPrim: f.hasPrim,
+    (window as any).__orbisCam = { mode, cam: camera.position.toArray(), focus: focusRef.current.toArray(), scale: 1, hasPrim: f.hasPrim,
       tracking: tracking.applied, flying: !!flight.current };
   });
   return <RigControls mode={mode} flying={flight} focusRef={focusRef} />;
@@ -443,7 +443,7 @@ function PerfProbe({ out }: { out: MutableRefObject<PerfSample> }) {
       const f = frames.current.slice().sort((a, b) => a - b);
       const avg = f.reduce((a, b) => a + b, 0) / f.length;
       out.current = { fps: 1000 / avg, minFps: 1000 / f[f.length - 1], p95FrameMs: f[Math.floor(f.length * 0.95)], frames: total.current };
-      (window as any).__vyomaPerf = out.current;
+      (window as any).__orbisPerf = out.current;
       frames.current = [];
     }
   });
@@ -461,8 +461,8 @@ function EarthAxes({layer,earth}:{layer:LayerRef;earth:EarthRef}) {
   useEffect(()=>{
     const refresh = ()=>setVisible(!tracking.on);
     refresh();
-    window.addEventListener("vyoma:tracking",refresh);
-    return ()=>window.removeEventListener("vyoma:tracking",refresh);
+    window.addEventListener("orbis:tracking",refresh);
+    return ()=>window.removeEventListener("orbis:tracking",refresh);
   },[]);
   if (!visible) return null;
   return <group>{axes.map(({label,end,color})=><group key={label}>
@@ -668,7 +668,7 @@ export function OrbitalScene({ mission, mode, freeTarget = "primary", freeZoom, 
   const ref = useRef(mission);
   ref.current = mission; // the scene reads the latest authoritative state every frame
   const layer = useRef<HTMLDivElement>(null);
-  useEffect(() => () => { (window as any).__vyomaPerf = undefined; }, []);
+  useEffect(() => () => { (window as any).__orbisPerf = undefined; }, []);
   return (
     <div className="scene-wrap">
     <Canvas

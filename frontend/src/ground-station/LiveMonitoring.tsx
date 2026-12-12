@@ -1,3 +1,4 @@
+import { WATCH_COLORS } from "../rendering/LiveLayer";
 import { useEffect, useMemo, useState } from "react";
 import { useMission, useMissionCommand } from "../providers/MissionProvider";
 import type { LiveEntry } from "../types/mission";
@@ -52,7 +53,7 @@ export function LiveMonitoring() {
           <button className="btn" disabled={live?.loading} onClick={() => act("LIVE_REFRESH")}>{live?.loading ? "Refreshing…" : "Refresh catalogue"}</button>
         </div>
         {msg && <p className="warn-text">{msg}</p>}
-        <p className="muted small">Live mode shows published orbital elements and positions VYOMA estimates from them with SGP4 on the UTC clock — the same samples on both laptops.
+        <p className="muted small">Live mode shows published orbital elements and positions ORBIS estimates from them with SGP4 on the UTC clock — the same samples on both laptops.
           Hypothetical what-if manoeuvres are kept separate from live state. No collision probability or CDM is derived from this catalogue.</p>
       </section>
 
@@ -67,7 +68,8 @@ export function LiveMonitoring() {
                 <div className="kpi"><span>Element freshness</span><b className="small">{Object.entries(live.freshness ?? {}).map(([k, v]) => `${v} ${k}`).join(" · ") || "—"}</b></div>
               </div>
               <p className="muted small">{live.freshness_rule}. CelesTrak re-fetch at most every 2 h (cache 6 h; SATCAT 24 h){live.provider?.throttled_until ? " · provider is throttling — serving cached data" : ""}.</p>
-              <div className="constraints">{Object.entries(live.classes ?? {}).map(([k, v]) => <span key={k} className="chip" style={{ borderLeft: `4px solid ${colors[k] ?? "#999"}` }}>{k} {v}</span>)}</div>
+              <div className="constraints">{Object.entries(live.classes ?? {}).map(([k, v]) => <span key={k} className="chip" style={{ borderLeft: `4px solid ${colors[k] ?? "#999"}` }}>{k} {v}</span>)}
+                {live.debris_watch?.objects ? <span className="chip" style={{ borderLeft: `4px solid ${WATCH_COLORS.ELEVATED}` }} title={live.debris_watch.note}>debris watch {live.debris_watch.objects}</span> : null}</div>
               <table className="log-table"><thead><tr><th>Group</th><th>Records</th><th>Source</th><th>Age</th><th>Status</th></tr></thead>
                 <tbody>{(live.feeds ?? []).map((f) => <tr key={f.group}><td className="mono">{f.group}</td><td className="mono">{f.records}</td><td>{f.source}</td><td className="mono">{ago(f.age_s)}</td>
                   <td className="small">{f.error ? <span className="warn-text">{f.error}</span> : "ok"}{f.satcat_error ? <span className="muted"> · SATCAT: {f.satcat_error}</span> : ""}</td></tr>)}</tbody></table>
@@ -85,6 +87,9 @@ export function LiveMonitoring() {
               </div>
               <dl className="kv">
                 <dt>Class</dt><dd><span className="chip" style={{ borderLeft: `4px solid ${colors[sel.class] ?? "#999"}` }}>{sel.class}</span></dd>
+                {sel.debris_watch && <><dt>Debris watch</dt><dd className="small"><span className="chip" style={{ borderLeft: `4px solid ${WATCH_COLORS[sel.debris_watch.tier]}` }}>{sel.debris_watch.tier}</span>{" "}
+                  {sel.debris_watch.role === "debris" ? "debris fragment" : "threatened object"} in a conjunction with <b>{sel.debris_watch.partner}</b> at {sel.debris_watch.tca.slice(0, 16).replace("T", " ")} UTC
+                  {sel.debris_watch.pc != null ? `, Pc ${sel.debris_watch.pc.toExponential(1)} (Space-Track)` : ""}{sel.debris_watch.sources.length ? ` · breakup source ${sel.debris_watch.sources.join(", ")}` : ""}</dd></>}
                 <dt>COSPAR</dt><dd className="mono">{sel.cospar_id ?? "—"}</dd>
                 <dt>SATCAT</dt><dd className="small">{sel.satcat ? `${sel.satcat.OBJECT_TYPE ?? "?"} · owner ${sel.satcat.OWNER ?? "?"} · launched ${sel.satcat.LAUNCH_DATE ?? "?"} · status ${sel.satcat.OPS_STATUS_CODE || "unknown"}` : "no SATCAT record"}</dd>
                 <dt>Published elements</dt><dd className="small mono">{sel.element_set.format} epoch {sel.element_set.epoch_utc.slice(0, 19)}Z · i {sel.element_set.inclination_deg}° · e {sel.element_set.eccentricity.toFixed(5)} · n {sel.element_set.mean_motion_rev_day} rev/d</dd>
@@ -141,7 +146,7 @@ function IssPanel() {
     <div className="iss-tel">
       <h3>ISS public telemetry <span className="tag">PUBLIC TELEMETRY · NASA ISSLIVE</span></h3>
       {!t ? <p className="muted small">No state received yet.</p>
-        : t.status === "disabled" ? <p className="muted small">Not enabled. NASA's ISSLive feed publishes no terms of use, so VYOMA connects only when the operator sets VYOMA_ISS_TELEMETRY_ENABLED=1. The ISS model then uses a nominal pose.</p>
+        : t.status === "disabled" ? <p className="muted small">Not enabled. NASA's ISSLive feed publishes no terms of use, so ORBIS connects only when the operator sets ORBIS_ISS_TELEMETRY_ENABLED=1. The ISS model then uses a nominal pose.</p>
         : (
           <>
             <p className="small">Status: <b>{t.status}</b>{t.signal_age_s != null ? ` · station clock ${t.signal_age_s.toFixed(0)} s ago` : ""} · {t.detail}</p>
