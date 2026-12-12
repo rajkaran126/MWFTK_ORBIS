@@ -110,6 +110,45 @@ model, then executing returned calls with `POST /api/agent/tools/{name}`. The ke
 - **Live orientation:** Earth rotation, Sun and Moon come from the live UTC sample.
 - **Unchanged:** the homepage, Earth environment, ground-station design and synthetic-simulation rendering. Live elements appear only in live mode.
 
+## 5b. Presentation features ported from God's Eye View's satellite layer (behaviour re-implemented)
+
+These features were added after the user asked for the simulation features "of great potential to present", excluding flight/vehicle layers, Earth textures and satellite models (VYOMA keeps its own).
+
+| God's Eye View feature (module) | VYOMA implementation | What it shows |
+|---|---|---|
+| Orbit direction chevrons (`orbitChevrons.js`) | `rendering/LiveExtras.tsx OrbitRing`: instanced cones at uniform orbital-time steps of the server's SGP4 track, constant on-screen size | prograde/retrograde direction at a glance |
+| Orbits behind the Earth (`orbits.js`, `orbitsBehindEarth` tests) | per-vertex dimming of track segments whose line of sight passes inside the Earth sphere | depth: which part of the orbit is on the far side |
+| Click selection (`interaction.js`, `clickSelect` tests) | `ClickSelect`: screen-space pick of the nearest marker within 12 px, sent as `LIVE_SELECT` (server-authoritative, both laptops follow) | point-and-select in 3-D |
+| Nearest positions (`nearestPositions` tests) | `live/proximity.py nearest` (cKDTree over the shared SGP4 states, 1 Hz) + `ProximityLines` coloured by distance | the closest catalogued objects right now, with relative speed |
+| Sensor / footprint (`sensors.js`) | `GroundTrack`: nadir line and the coverage footprint (Earth-central angle for 10° minimum elevation). No imaging-sensor pack is used | where the spacecraft can see / be seen |
+| Pass prediction (`src/data/satellitePass.js`) | `live/proximity.py passes`: SGP4 elevation scan, bisection rise/set, bounded peak, cylindrical-shadow sunlit flag; observer configurable (`VYOMA_GROUND_STATION_*`) | next passes over the ground station |
+| Stale data (`stale` tests) | stale element sets drawn dimmer and smaller | data-quality at a glance |
+| — (VYOMA addition for SW-5) | `live/proximity.py upcoming`: 24 h vectorised-SGP4 screening of the selection against the catalogue + Brent refinement; docked/co-located objects separated; hits drawn red | upcoming close approaches from public data (preliminary, no Pc, no CDM) |
+
+**Motion and globe controls (adapted from God's Eye View):**
+- **Satellite motion** (`layers/satellites/motion.js`): VYOMA now uses the same third-order Taylor dead reckoning between server SGP4 samples. Each marker moves as r + v·t + a·t²/2 + j·t³/6, with two-body acceleration a = −μr/|r|³ and jerk j = −μ(v/|r|³ − 3(r·v)r/|r|⁵). Upstream measured this to stay within metres of SGP4 for a minute; VYOMA's samples are 1 s apart. Code: `rendering/LiveLayer.tsx`.
+- **Globe controls** (upstream: Cesium camera handling plus `cameraVerbs.js`, `cameraGroundGuard.js`), re-implemented on three.js in `rendering/OrbitalScene.tsx GlobeControls`:
+  - zoom toward the cursor on the Earth;
+  - rotate, pan and zoom speed scaled by altitude;
+  - a ground guard keeping the eye at least 30 km above the surface;
+  - long inertia;
+  - an eased fly-to on a new selection, and a whole-globe start when targeting the Earth;
+  - any pointer, wheel or touch input cancels an automatic motion (upstream's "cancelFlight reflex").
+- **Verified in the browser:**
+  - Targeting the Earth flew to 12,756 km.
+  - Scrolling zoomed toward the cursor point.
+  - The guard held at 31.9 km.
+
+Measured on real CelesTrak data (848 objects):
+- k-NN takes 7.6 ms.
+- 24 h screening takes about 2.0 s.
+- Passes take 0.1 s.
+- The ground track takes 14 ms.
+
+Example results: HST against the catalogue gave COSMOS 1975 at 15.27 km and 24.74 km, COSMOS 1536 at 27.59 km and SWARM B at 47.60 km. The ISS screen correctly lists 8 docked vehicles and modules as co-located instead of as approaches.
+
+**Defects found and fixed:** docked objects first appeared as 0 km "conjunctions" at every sample, which also made screening take 15.9 s; chevrons first used a fixed 110 km size.
+
 ## 6. Validation and measured results (development PC, 2026-12-12)
 
 | Check | Result |

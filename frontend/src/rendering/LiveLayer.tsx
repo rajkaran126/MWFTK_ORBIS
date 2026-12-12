@@ -5,10 +5,10 @@
 // symbols, not to scale. The selected object gets its orbit and, within 3 km of the camera, its model at true size.
 import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import { useFrame } from "@react-three/fiber";
-import { Line } from "@react-three/drei";
 import * as THREE from "three";
 import { eciDirToScene, eciToScene, M_PER_UNIT, propagate } from "../simulation/orbit";
 import { MODEL_VISIBLE_KM, markerMaterial } from "./markers";
+import { ClickSelect, GroundTrack, OrbitRing, ProximityLines } from "./LiveExtras";
 import type { MissionState, Vec3 } from "../types/mission";
 
 export const LIVE_KEY = "LIVE"; // key of the selected live object in the scene's per-frame state map
@@ -27,6 +27,7 @@ export function liveObjectState(m: MissionState, i: number, now = performance.no
 
 const _p = new THREE.Vector3(), _w = new THREE.Vector3();
 const DOT_PX = 6, SELECTED_PX = 12;
+const MU = 398600.4418; // km^3/s^2
 
 export function LiveLayer({ mission, root, scaleRef }: {
   mission: MutableRefObject<MissionState>; root: MutableRefObject<THREE.Group | null>; scaleRef: MutableRefObject<number>;
@@ -47,15 +48,21 @@ export function LiveLayer({ mission, root, scaleRef }: {
     pts.frustumCulled = false;
     return pts;
   }, [entries.length]);
-  const track = useMemo(() => (ms.session?.live?.track ?? []).map((p) => eciToScene(p as Vec3)), [ms.session?.live?.track]);
   const selGroup = useRef<THREE.Group>(null);
 
+  // screening hits (red) and stale element sets (dimmed) — God's Eye View-style data-quality styling
+  const flagged = useMemo(() => new Set((ms.session?.live?.screening?.events ?? []).map((e) => e.norad_id)), [ms.session?.live?.screening]);
+  const baseSize = useMemo(() => entries.map((e, i) => (i === selIdx ? SELECTED_PX : flagged.has(e.norad_id) ? 10 : e.freshness === "stale" ? 4 : DOT_PX)), [entries, selIdx, flagged]);
   useEffect(() => {
     const col = points.geometry.getAttribute("color") as THREE.BufferAttribute;
     const c = new THREE.Color();
-    entries.forEach((e, i) => { c.set(i === selIdx ? "#ffffff" : colors[e.class] ?? "#9aa3b8"); col.setXYZ(i, c.r, c.g, c.b); });
+    entries.forEach((e, i) => {
+      c.set(i === selIdx ? "#ffffff" : flagged.has(e.norad_id) ? "#ff3b30" : colors[e.class] ?? "#9aa3b8");
+      if (e.freshness === "stale" && i !== selIdx) c.multiplyScalar(0.45);
+      col.setXYZ(i, c.r, c.g, c.b);
+    });
     col.needsUpdate = true;
-  }, [entries, colors, selIdx, points]);
+  }, [entries, colors, selIdx, points, flagged]);
 
   useFrame(({ camera }) => {
     const m = mission.current, p = m.live?.payload;
@@ -68,10 +75,18 @@ export function LiveLayer({ mission, root, scaleRef }: {
       const x = p.r_km[3 * i], y = p.r_km[3 * i + 1], z = p.r_km[3 * i + 2];
       if (x == null || y == null || z == null) { size.setX(i, 0); continue; } // SGP4 failed for this object: not drawn
       const vx = p.v_km_s[3 * i] ?? 0, vy = p.v_km_s[3 * i + 1] ?? 0, vz = p.v_km_s[3 * i + 2] ?? 0;
-      // linear dead reckoning between 1 Hz samples (<= 2 s: < 20 m); interpolation only, never a new state
-      const sc = eciToScene([x + vx * dt, y + vy * dt, z + vz * dt]);
+      // Third-order Taylor dead reckoning between 1 Hz samples (God's Eye View motion.js model):
+      // r + v t + a t^2/2 + j t^3/6 with two-body a = -mu r/|r|^3 and jerk j = -mu (v/|r|^3 - 3 (r.v) r/|r|^5).
+      // Interpolation only: the server's SGP4 sample stays authoritative.
+      const r2 = x * x + y * y + z * z, r1 = Math.sqrt(r2), k = -MU / (r2 * r1), rv = (3 * (x * vx + y * vy + z * vz)) / r2;
+      const h = 0.5 * dt * dt, s6 = (h * dt) / 3;
+      const sc = eciToScene([
+        x + vx * dt + k * x * h + k * (vx - rv * x) * s6,
+        y + vy * dt + k * y * h + k * (vy - rv * y) * s6,
+        z + vz * dt + k * z * h + k * (vz - rv * z) * s6,
+      ]);
       pos.setXYZ(i, sc[0], sc[1], sc[2]);
-      size.setX(i, i === selIdx ? SELECTED_PX : DOT_PX);
+      size.setX(i, baseSize[i] ?? DOT_PX);
     }
     // hand the selected object over to its true-size model when the camera is close enough to see it
     if (selIdx >= 0 && selGroup.current) {
@@ -101,7 +116,10 @@ export function LiveLayer({ mission, root, scaleRef }: {
   return (
     <group>
       <primitive object={points} />
-      {track.length > 1 && <Line points={track} color="#ffffff" transparent opacity={0.55} lineWidth={1.2} />}
+      <OrbitRing mission={mission} root={root} />
+      <GroundTrack mission={mission} />
+      <ProximityLines mission={mission} />
+      <ClickSelect mission={mission} root={root} positions={() => points.geometry.getAttribute("position") as THREE.BufferAttribute} />
       <group ref={selGroup} visible={false}>
         {selIdx >= 0 && (isIss ? <IssModel mission={mission} /> : <GenericSatellite />)}
       </group>

@@ -108,6 +108,8 @@ export function LiveMonitoring() {
         </section>
       </div>
 
+      {sel && mode === "live_monitoring" && <LiveAnalytics />}
+
       <section className="gs-panel">
         <h2>Spacecraft catalogue</h2>
         <div className="panel-tools">
@@ -147,6 +149,57 @@ function IssPanel() {
             <p className="small">Status: <b>{t.status}</b>{t.signal_age_s != null ? ` · station clock ${t.signal_age_s.toFixed(0)} s ago` : ""} · {t.detail}</p>
             <table className="log-table"><tbody>{Object.entries(t.joints ?? {}).map(([k, j]) => <tr key={k}><td className="small">{j.label}</td><td className="mono">{j.value_deg.toFixed(2)}°</td></tr>)}</tbody></table>
           </>)}
+    </div>
+  );
+}
+
+/** Proximity, preliminary screening and ground-station passes for the selection (server SGP4 estimates only). */
+function LiveAnalytics() {
+  const m = useMission();
+  const send = useMissionCommand();
+  const live = m.session?.live;
+  const near = m.live?.payload.nearest ?? [];
+  const scr = live?.screening;
+  const ps = live?.passes;
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const t = (iso: string) => iso.slice(0, 19).replace("T", " ") + " UTC";
+  return (
+    <div className="cdm-grid">
+      <section className="gs-panel">
+        <h2>Nearest objects now</h2>
+        <p className="muted small">KD-tree over the shared SGP4 estimates, refreshed every second. Instantaneous separation — not a conjunction assessment.</p>
+        <table className="log-table"><thead><tr><th>Object</th><th>Class</th><th>Distance</th><th>Relative speed</th></tr></thead>
+          <tbody>{near.map((o) => <tr key={o.norad_id}><td>{o.name} <span className="mono muted">{o.norad_id}</span></td><td>{o.class}</td>
+            <td className="mono">{o.distance_km.toFixed(1)} km</td><td className="mono">{o.relative_speed_km_s.toFixed(2)} km/s</td></tr>)}</tbody></table>
+        <h2 style={{ marginTop: 14 }}>Upcoming close approaches (preliminary)</h2>
+        <div className="panel-tools">
+          <button className="btn primary" disabled={busy} onClick={async () => { setBusy(true); setMsg(null); const r = await send("LIVE_SCREEN", { hours: 24 }); setBusy(false); if (!r.ok) setMsg(r.reason ?? "rejected"); }}>
+            {busy ? "Screening 24 h…" : "Screen next 24 h against the catalogue"}</button>
+        </div>
+        {msg && <p className="warn-text">{msg}</p>}
+        {scr && (<>
+          {scr.events.length ? (
+            <table className="log-table"><thead><tr><th>Object</th><th>Closest approach</th><th>Distance</th><th>Element ages</th></tr></thead>
+              <tbody>{scr.events.map((e, i) => <tr key={i}><td>{e.name} <span className="mono muted">{e.norad_id}</span></td><td className="mono">{t(e.tca_utc)}</td>
+                <td className="mono">{e.miss_km.toFixed(2)} km</td><td className="mono small">{e.element_ages_days.map((a) => a.toFixed(1)).join(" / ")} d</td></tr>)}</tbody></table>
+          ) : <p className="small">No catalogued object within {scr.report_threshold_km} km in the next {scr.window_hours} h.</p>}
+          {scr.co_located.length > 0 && <p className="small muted">Excluded as co-located (docked or formation, always within 5 km): {scr.co_located.map((c) => c.name).join(", ")}.</p>}
+          <p className="small muted">{scr.population} objects · {scr.method} · {scr.step_s} s grid · {scr.seconds.toFixed(1)} s. {scr.disclaimer}</p>
+        </>)}
+      </section>
+      <section className="gs-panel">
+        <h2>Passes over {ps?.observer_name ?? "the ground station"}</h2>
+        {ps ? (<>
+          <p className="muted small">Observer {ps.observer.lat_deg.toFixed(3)}°, {ps.observer.lon_deg.toFixed(3)}° · minimum elevation {ps.min_elevation_deg}° · next {ps.window_hours} h · {ps.method}</p>
+          {ps.passes.length ? (
+            <table className="log-table"><thead><tr><th>Rise</th><th>Peak</th><th>Max elevation</th><th>Duration</th><th>Sunlit at peak</th></tr></thead>
+              <tbody>{ps.passes.map((p, i) => <tr key={i}><td className="mono">{t(p.rise_utc)}</td><td className="mono">{p.peak_utc.slice(11, 19)}</td>
+                <td className="mono">{p.max_elevation_deg.toFixed(1)}°</td><td className="mono">{Math.round(p.duration_s / 60)} min {Math.round(p.duration_s % 60)} s</td>
+                <td>{p.satellite_sunlit_at_peak == null ? "—" : p.satellite_sunlit_at_peak ? "yes" : "eclipsed"}</td></tr>)}</tbody></table>
+          ) : <p className="small">No pass above {ps.min_elevation_deg}° in the next {ps.window_hours} h.</p>}
+        </>) : <p className="muted small">Select a spacecraft to compute passes.</p>}
+      </section>
     </div>
   );
 }

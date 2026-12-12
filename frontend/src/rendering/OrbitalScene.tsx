@@ -303,9 +303,51 @@ function CameraRig({ mode, freeTarget, freeZoom, live, mission, focusRef, scaleR
       hasPrim: !!prim, shot: shotName, freeTarget: mode === "free" ? freeTarget : null };
   });
   if (mode !== "free") return null;
-  const minD = freeTarget === "earth" ? R_E * 1.08 : 12 * M;
-  return <OrbitControls key={freeTarget} makeDefault target={[0, 0, 0]} enableDamping dampingFactor={0.15}
-    minDistance={minD} maxDistance={400} screenSpacePanning zoomSpeed={3} />;
+  return <GlobeControls freeTarget={freeTarget} mission={mission} />;
+}
+
+/** God's Eye View-style globe controls (behaviour adapted from its Cesium camera handling, re-implemented on three.js):
+ *  zoom toward the cursor on the Earth, rotate/pan speed scaled by altitude, a ground guard (eye >= 30 km above the
+ *  surface), long inertia, and an eased fly-to when the live selection changes, cancelled by any manual input. */
+function GlobeControls({ freeTarget, mission }: { freeTarget: FreeTarget; mission: MutableRefObject<MissionState> }) {
+  const ctl = useRef<any>(null);
+  const { camera, gl } = useThree();
+  const earth = freeTarget === "earth";
+  const flight = useRef<{ t0: number; from: number; to: number } | null>(null);
+  const selected = mission.current.session?.live?.selected ?? null;
+  useEffect(() => { // fly-to on a new live selection (target "selected spacecraft"): ease the range to a framing distance
+    if (earth || selected == null) return;
+    flight.current = { t0: performance.now(), from: camera.position.length(), to: 0.35 };
+  }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { // switching to the Earth target starts from a whole-globe view if the eye is too close
+    if (earth && camera.position.length() < R_E * 1.5) flight.current = { t0: performance.now(), from: Math.max(camera.position.length(), R_E * 1.01), to: R_E * 3 };
+  }, [earth]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { // any manual input cancels an automatic camera motion (God's Eye View's cancelFlight reflex)
+    const el = gl.domElement, stop = () => { flight.current = null; };
+    el.addEventListener("pointerdown", stop); el.addEventListener("wheel", stop, { passive: true }); el.addEventListener("touchstart", stop, { passive: true });
+    return () => { el.removeEventListener("pointerdown", stop); el.removeEventListener("wheel", stop); el.removeEventListener("touchstart", stop); };
+  }, [gl]);
+  useFrame(() => {
+    const c = ctl.current;
+    if (!c) return;
+    const d = camera.position.length();
+    if (earth) {
+      const alt = Math.max(0, d - R_E);                       // scene units (1 = 1000 km)
+      const k = THREE.MathUtils.clamp(alt / d * 1.4, 0.02, 1.0);
+      c.rotateSpeed = k; c.panSpeed = k; c.zoomSpeed = THREE.MathUtils.clamp(alt / 2 + 2.0, 2.0, 4);
+      const minR = R_E + 0.03;                                // ground guard: 30 km above the surface
+      if (d < minR) camera.position.setLength(minR);
+    }
+    const f = flight.current;
+    if (f) {
+      const u = Math.min(1, (performance.now() - f.t0) / 1600), e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+      camera.position.setLength(f.from + (f.to - f.from) * e);
+      if (u >= 1) flight.current = null;
+    }
+  });
+  const minD = earth ? R_E * 1.005 : 12 * M;
+  return <OrbitControls ref={ctl} key={freeTarget} makeDefault target={[0, 0, 0]} enableDamping dampingFactor={0.06}
+    minDistance={minD} maxDistance={400} screenSpacePanning={!earth} zoomSpeed={3} zoomToCursor={earth} />;
 }
 
 function PerfProbe({ out }: { out: MutableRefObject<PerfSample> }) {

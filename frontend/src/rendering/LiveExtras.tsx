@@ -1,0 +1,191 @@
+// Live-monitoring presentation features adapted from God's Eye View's satellite layer (behaviour, not code):
+// orbit direction chevrons, orbit segments behind the Earth dimmed, ground track + nadir line + coverage footprint,
+// screen-space click-to-select, proximity lines to the nearest catalogued objects. Every position comes from the server's
+// SGP4 estimates (orbit/ground track/nearest list); the client only draws them.
+import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
+import { useFrame, useThree } from "@react-three/fiber";
+import * as THREE from "three";
+import { useMissionCommand } from "../providers/MissionProvider";
+import { eciToScene } from "../simulation/orbit";
+import type { MissionState, Vec3 } from "../types/mission";
+
+const R_E_UNITS = 6.378137; // Earth radius in scene units (1 unit = 1000 km)
+const OMEGA = 7.2921159e-5;
+const DEG = Math.PI / 180;
+
+/** Earth-fixed (lat, lon, height km) -> scene coordinates at sidereal angle `gmst` (same convention as the Earth mesh). */
+export function ecefToScene(latDeg: number, lonDeg: number, hKm: number, gmst: number): THREE.Vector3 {
+  const r = 6378.137 + hKm, la = latDeg * DEG, lo = lonDeg * DEG + gmst;
+  return new THREE.Vector3(...eciToScene([r * Math.cos(la) * Math.cos(lo), r * Math.cos(la) * Math.sin(lo), r * Math.sin(la)] as Vec3));
+}
+
+function liveGmst(m: MissionState): number {
+  const p = m.live?.payload;
+  if (!p) return 0;
+  return p.gmst_rad + OMEGA * Math.min(3, (performance.now() - (m.live?.receivedAt ?? performance.now())) / 1000);
+}
+
+/** Orbit ring of the selection: segments hidden by the Earth (seen from the camera) are dimmed; direction chevrons. */
+export function OrbitRing({ mission, root }: { mission: MutableRefObject<MissionState>; root: MutableRefObject<THREE.Group | null> }) {
+  const track = mission.current.session?.live?.track ?? [];
+  const pts = useMemo(() => track.map((p) => new THREE.Vector3(...eciToScene(p as Vec3))), [track]);
+  const line = useMemo(() => {
+    const g = new THREE.BufferGeometry().setFromPoints(pts.length ? pts : [new THREE.Vector3()]);
+    g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(Math.max(1, pts.length) * 3), 3));
+    const l = new THREE.Line(g, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9 }));
+    l.frustumCulled = false;
+    return l;
+  }, [pts]);
+  // chevrons at uniform orbital-time steps (track samples are uniform in time): small cones pointing along the motion
+  const chev = useMemo(() => {
+    const step = 12, n = Math.max(0, Math.floor((pts.length - 1) / step));
+    const m = new THREE.InstancedMesh(new THREE.ConeGeometry(0.32, 1, 3), new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.8 }), Math.max(1, n));
+    m.count = n;
+    m.userData = { step, n };
+    m.frustumCulled = false;
+    return m;
+  }, [pts]);
+  const last = useRef(0);
+  const _c = useMemo(() => new THREE.Vector3(), []);
+  useFrame(({ camera }) => {
+    if (!pts.length || performance.now() - last.current < 150) return;
+    last.current = performance.now();
+    const off = root.current?.position ?? _c.set(0, 0, 0);
+    const cam = camera.position.clone().sub(off); // camera in Earth-centred scene coordinates
+    const col = line.geometry.getAttribute("color") as THREE.BufferAttribute;
+    pts.forEach((p, i) => {
+      // occluded when the segment camera->point passes inside the Earth sphere
+      const d = p.clone().sub(cam), L = d.length();
+      d.divideScalar(L);
+      const t = -cam.dot(d);
+      const hidden = t > 0 && t < L && cam.clone().add(d.multiplyScalar(t)).length() < R_E_UNITS;
+      const v = hidden ? 0.28 : 1.0;
+      col.setXYZ(i, v, v, v);
+    });
+    col.needsUpdate = true;
+    // chevrons keep a constant on-screen size (~1.4 % of their distance to the camera), like the markers
+    const { step, n } = chev.userData as { step: number; n: number };
+    const q = new THREE.Quaternion(), mat = new THREE.Matrix4(), up = new THREE.Vector3(0, 1, 0), sc = new THREE.Vector3();
+    for (let k = 0; k < n; k++) {
+      const a = pts[k * step], b = pts[k * step + 1];
+      q.setFromUnitVectors(up, b.clone().sub(a).normalize());
+      const size = Math.max(1e-4, a.distanceTo(cam) * 0.014);
+      mat.compose(a, q, sc.set(size, size, size));
+      chev.setMatrixAt(k, mat);
+    }
+    chev.instanceMatrix.needsUpdate = true;
+  });
+  if (pts.length < 2) return null;
+  return <group><primitive object={line} /><primitive object={chev} /></group>;
+}
+
+/** Ground track over one orbit, nadir line and the coverage footprint (horizon circle at 10 deg minimum elevation). */
+export function GroundTrack({ mission }: { mission: MutableRefObject<MissionState> }) {
+  const gt = mission.current.session?.live?.ground_track ?? [];
+  const track = useMemo(() => {
+    const g = new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array(Math.max(1, gt.length) * 3), 3));
+    const l = new THREE.Line(g, new THREE.LineDashedMaterial({ color: "#ffd166", dashSize: 0.05, gapSize: 0.04, transparent: true, opacity: 0.85 }));
+    l.frustumCulled = false;
+    return l;
+  }, [gt]);
+  const foot = useMemo(() => {
+    const g = new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array(97 * 3), 3));
+    const l = new THREE.LineLoop(g, new THREE.LineBasicMaterial({ color: "#4fd8ff", transparent: true, opacity: 0.9 }));
+    l.frustumCulled = false;
+    return l;
+  }, []);
+  const nadir = useMemo(() => {
+    const g = new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array(6), 3));
+    const l = new THREE.Line(g, new THREE.LineBasicMaterial({ color: "#4fd8ff", transparent: true, opacity: 0.6 }));
+    l.frustumCulled = false;
+    return l;
+  }, []);
+  useFrame(() => {
+    const m = mission.current, gm = liveGmst(m);
+    const pos = track.geometry.getAttribute("position") as THREE.BufferAttribute;
+    gt.forEach(([la, lo], i) => { const v = ecefToScene(la, lo, 8, gm); pos.setXYZ(i, v.x, v.y, v.z); });
+    pos.needsUpdate = true;
+    track.computeLineDistances();
+    const est = m.live?.payload.selected;
+    foot.visible = nadir.visible = !!est;
+    if (!est) return;
+    const sub = ecefToScene(est.latitude_deg, est.longitude_deg, 5, gm);
+    const sat = new THREE.Vector3(...eciToScene(est.r_km));
+    const np = nadir.geometry.getAttribute("position") as THREE.BufferAttribute;
+    np.setXYZ(0, sat.x, sat.y, sat.z); np.setXYZ(1, sub.x, sub.y, sub.z); np.needsUpdate = true;
+    // footprint: Earth-central angle lambda for 10 deg minimum elevation
+    const eps = 10 * DEG, rho = Math.asin(6378.137 / (6378.137 + est.altitude_km));
+    const lam = Math.PI / 2 - eps - Math.asin(Math.sin(rho) * Math.cos(eps)) * 1;
+    const lat0 = est.latitude_deg * DEG, lon0 = est.longitude_deg * DEG;
+    const fp = foot.geometry.getAttribute("position") as THREE.BufferAttribute;
+    for (let k = 0; k <= 96; k++) {
+      const az = (2 * Math.PI * k) / 96;
+      const la = Math.asin(Math.sin(lat0) * Math.cos(lam) + Math.cos(lat0) * Math.sin(lam) * Math.cos(az));
+      const lo = lon0 + Math.atan2(Math.sin(az) * Math.sin(lam) * Math.cos(lat0), Math.cos(lam) - Math.sin(lat0) * Math.sin(la));
+      const v = ecefToScene(la / DEG, lo / DEG, 5, gm);
+      fp.setXYZ(k, v.x, v.y, v.z);
+    }
+    fp.needsUpdate = true;
+  });
+  return <group><primitive object={track} /><primitive object={foot} /><primitive object={nadir} /></group>;
+}
+
+/** Lines from the selection to its nearest catalogued objects (server KD-tree), coloured by distance. */
+export function ProximityLines({ mission }: { mission: MutableRefObject<MissionState> }) {
+  const lines = useMemo(() => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(12 * 3), 3));
+    g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(12 * 3), 3));
+    const l = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.85 }));
+    l.frustumCulled = false;
+    return l;
+  }, []);
+  useFrame(() => {
+    const p = mission.current.live?.payload, est = p?.selected, near = p?.nearest ?? [];
+    const pos = lines.geometry.getAttribute("position") as THREE.BufferAttribute, col = lines.geometry.getAttribute("color") as THREE.BufferAttribute;
+    if (!est) { lines.geometry.setDrawRange(0, 0); return; }
+    const a = new THREE.Vector3(...eciToScene(est.r_km)), c = new THREE.Color();
+    near.slice(0, 6).forEach((o, i) => {
+      const b = new THREE.Vector3(...eciToScene(o.r_km));
+      pos.setXYZ(2 * i, a.x, a.y, a.z); pos.setXYZ(2 * i + 1, b.x, b.y, b.z);
+      c.set(o.distance_km < 100 ? "#ff5a4f" : o.distance_km < 500 ? "#ffb347" : "#9aa3b8");
+      col.setXYZ(2 * i, c.r, c.g, c.b); col.setXYZ(2 * i + 1, c.r, c.g, c.b);
+    });
+    pos.needsUpdate = col.needsUpdate = true;
+    lines.geometry.setDrawRange(0, Math.min(6, near.length) * 2);
+  });
+  return <primitive object={lines} />;
+}
+
+/** Screen-space click-to-select: the nearest marker within 12 px of the click becomes the shared live selection. */
+export function ClickSelect({ mission, root, positions }: {
+  mission: MutableRefObject<MissionState>; root: MutableRefObject<THREE.Group | null>; positions: () => THREE.BufferAttribute | null;
+}) {
+  const { camera, gl } = useThree();
+  const send = useMissionCommand();
+  useEffect(() => {
+    const el = gl.domElement;
+    let down: { x: number; y: number } | null = null;
+    const onDown = (e: PointerEvent) => { down = { x: e.clientX, y: e.clientY }; };
+    const onUp = (e: PointerEvent) => {
+      if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) return; // a drag, not a click
+      const pos = positions(), entries = mission.current.session?.live?.entries ?? [];
+      if (!pos) return;
+      const rect = el.getBoundingClientRect(), off = root.current?.position ?? new THREE.Vector3();
+      let best = -1, bestD = 12;
+      const v = new THREE.Vector3();
+      for (let i = 0; i < Math.min(entries.length, pos.count); i++) {
+        v.set(pos.getX(i), pos.getY(i), pos.getZ(i)).add(off).project(camera);
+        if (v.z > 1) continue;
+        const sx = ((v.x + 1) / 2) * rect.width + rect.left, sy = ((1 - v.y) / 2) * rect.height + rect.top;
+        const d = Math.hypot(sx - e.clientX, sy - e.clientY);
+        if (d < bestD) { bestD = d; best = i; }
+      }
+      if (best >= 0) void send("LIVE_SELECT", { norad_id: entries[best].norad_id });
+    };
+    el.addEventListener("pointerdown", onDown);
+    el.addEventListener("pointerup", onUp);
+    return () => { el.removeEventListener("pointerdown", onDown); el.removeEventListener("pointerup", onUp); };
+  }, [camera, gl, mission, positions, root, send]);
+  return null;
+}
