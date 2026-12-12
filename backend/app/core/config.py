@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     vyoma_groq_model: str = "openai/gpt-oss-120b"
     vyoma_openrouter_api_key: str = ""
     vyoma_openrouter_model: str = "nvidia/nemotron-3-ultra-550b-a55b:free"
+    vyoma_link_store: str = "data/cache/link/paired_devices.json"  # saved pairings, relative to the repo; empty = keep in memory only
     vyoma_link_required: bool = True  # Mission Link pairing for the simulator / ground-station roles (tests: false)
     vyoma_default_mode: str = "live_monitoring"  # the simulator is a live collision monitor; tests use "simulation"
     vyoma_live_autoload: bool = True          # load the catalogue at startup (tests turn this off: no provider calls)

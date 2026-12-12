@@ -18,3 +18,4 @@ os.environ["SPACETRACK_PASSWORD"] = ""
 os.environ["VYOMA_OPENROUTER_API_KEY"] = ""  # nor OpenRouter
 os.environ["SUPABASE_URL"] = ""  # nor Supabase
 os.environ["SUPABASE_SERVICE_ROLE_KEY"] = ""
+os.environ["VYOMA_LINK_STORE"] = ""  # tests pair fake devices: never overwrite the real saved pairings

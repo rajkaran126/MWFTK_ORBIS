@@ -36,7 +36,8 @@ async def lifespan(app: FastAPI):
         op_token = secrets.token_urlsafe(9)  # never accept the placeholder: a one-time token for this run
         settings.vyoma_operator_token = op_token  # one token for every check (link, agent actions, manoeuvre approval)
         print(f"\n  VYOMA Mission Link: operator token for this run = {op_token}\n  (set VYOMA_OPERATOR_TOKEN in .env to fix it)\n", flush=True)
-    app.state.link = MissionLink(op_token, settings.vyoma_link_required, store=REPO_ROOT / "data" / "cache" / "link" / "paired_devices.json")
+    app.state.link = MissionLink(op_token, settings.vyoma_link_required,
+                                 store=REPO_ROOT / settings.vyoma_link_store if settings.vyoma_link_store else None)
     from app.agent.lluvia import Lluvia
     app.state.lluvia = Lluvia(settings.vyoma_gemini_api_key, settings.vyoma_gemini_model,
                               groq_key=settings.vyoma_groq_api_key, groq_model=settings.vyoma_groq_model,
