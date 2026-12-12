@@ -18,6 +18,7 @@ from app.core.logging import configure_logging, get_logger
 from app.sessions.manager import SessionManager
 from app.websocket.mission import Hub, link_watchdog, router as ws_router, simulation_loop
 from app.api.link import router as link_router
+from app.api.reports import router as reports_router
 
 settings = get_settings()
 configure_logging(settings.vyoma_log_level)
@@ -73,6 +74,7 @@ app.include_router(system_router)
 app.include_router(intelligence_router)
 app.include_router(live_router)
 app.include_router(link_router)
+app.include_router(reports_router)
 app.include_router(ws_router)
 
 # Production/LAN mode: serve the built frontend from the same origin.

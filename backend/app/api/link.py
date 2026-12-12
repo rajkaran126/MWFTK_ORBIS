@@ -38,7 +38,9 @@ async def claim(body: Claim, request: Request):
     try:
         d = request.app.state.link.claim_ground_station(body.operator_token)
     except LinkError as e:
+        request.app.state.sessions.default.log("LINK_REFUSED", "Ground Station claim refused (wrong operator token)")
         raise _err(e) from e
+    request.app.state.sessions.default.log("LINK_PAIRED", "Ground Station claimed with the operator token")
     await _broadcast(request)
     return {"device_token": d.token, "role": d.role}
 
@@ -49,6 +51,7 @@ async def code(body: DeviceReq, request: Request):
         out = request.app.state.link.new_code(body.device_token)
     except LinkError as e:
         raise _err(e) from e
+    request.app.state.sessions.default.log("LINK_CODE", "Pairing code issued for the Simulator (10 min, single use)")
     await _broadcast(request)
     return out
 
@@ -58,7 +61,9 @@ async def pair(body: Pair, request: Request):
     try:
         d = request.app.state.link.redeem(body.code)
     except LinkError as e:
+        request.app.state.sessions.default.log("LINK_REFUSED", f"Simulator pairing refused: {e.reason}")
         raise _err(e) from e
+    request.app.state.sessions.default.log("LINK_PAIRED", "Simulator paired with a pairing code")
     await _broadcast(request)
     return {"device_token": d.token, "role": d.role}
 
@@ -70,6 +75,7 @@ async def unpair(body: Unpair, request: Request):
     if dev is None or dev.role != "ground_station" or body.role not in ("simulator", "ground_station"):
         raise HTTPException(403, "only the paired Ground Station can unpair a device")
     link.unpair(body.role)
+    request.app.state.sessions.default.log("LINK_UNPAIRED", f"{body.role.replace('_', ' ')} unpaired by the Ground Station")
     await _broadcast(request)
     return _status(request)
 

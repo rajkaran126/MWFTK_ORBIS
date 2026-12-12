@@ -2,7 +2,9 @@
 #   .\scripts\start-vyoma.ps1          -> dev mode: FastAPI :8000 + Vite :3000 (proxy)
 #   .\scripts\start-vyoma.ps1 -Prod    -> builds frontend, FastAPI serves everything on :3000  (RECOMMENDED for the
 #                                         two-laptop demo: one process, real client IPs reach the private-network guard)
-param([switch]$Prod)
+#   -Online         also check CelesTrak reachability and clock skew in preflight
+#   -SkipPreflight  start even if preflight reports a failure (not recommended)
+param([switch]$Prod, [switch]$Online, [switch]$SkipPreflight)
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
@@ -25,8 +27,16 @@ if (-not (Test-Path $envFile) -or -not (Select-String -Path $envFile -Pattern '^
     Write-Warning "Operator token is the default 'change-me'. Set VYOMA_OPERATOR_TOKEN in .env before a public demo."
 }
 
+if ($Prod) { Push-Location frontend; npm run build; Pop-Location }
+
+# Preflight (Phase 10 step 6): stop before starting if anything would break the demo.
+$pf = @("scripts\preflight.py")
+if ($Prod) { $pf += "--prod" }
+if ($Online) { $pf += "--online" }
+.\.venv\Scripts\python @pf
+if ($LASTEXITCODE -ne 0 -and -not $SkipPreflight) { Write-Error "Preflight failed - fix the FAIL lines above (or pass -SkipPreflight)."; exit 1 }
+
 if ($Prod) {
-    Push-Location frontend; npm run build; Pop-Location
     $port = 3000
     $env:VYOMA_CORS_ORIGINS = "http://${ip}:3000"
     Write-Host "`nVYOMA  http://${ip}:$port/   simulator: /simulator   ground station: /ground-station`n"

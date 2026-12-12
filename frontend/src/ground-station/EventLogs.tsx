@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useMission } from "../providers/MissionProvider";
+import { deviceKey, useMission } from "../providers/MissionProvider";
 import { formatSimTime } from "../utils/format";
 import type { MissionEvent } from "../types/mission";
 
@@ -27,6 +27,21 @@ export function EventLogs() {
   const kinds = useMemo(() => [...new Set(events.map((e) => e.kind))].sort(), [events]);
   const shown = events.filter((e) => (kind === "all" || e.kind === kind) && (!q || e.message.toLowerCase().includes(q.toLowerCase()))).reverse();
 
+  // Session report (Phase 10 step 5): deterministic Markdown / JSON built by the server, labelled by kind of figure
+  const [repErr, setRepErr] = useState<string | null>(null);
+  const exportReport = async (format: "md" | "json") => {
+    setRepErr(null);
+    try {
+      const r = await fetch(`/api/reports/session?format=${format}`, { headers: { "X-Device-Token": localStorage.getItem(deviceKey("ground_station")) ?? "" } });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail ?? `HTTP ${r.status}`);
+      const name = /filename="([^"]+)"/.exec(r.headers.get("content-disposition") ?? "")?.[1] ?? `vyoma-report.${format}`;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(await r.blob());
+      a.download = name;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    } catch (e) { setRepErr((e as Error).message); }
+  };
   const exportCsv = () => {
     const rows = [["event_id", "wall_time_utc", "sim_time_s", "kind", "scenario_id", "generation", "message"],
       ...shown.map((e) => [e.event_id ?? "", new Date(e.wall_time * 1000).toISOString(), e.sim_time.toFixed(1), e.kind, e.scenario_id ?? "", e.generation, e.message])];
@@ -49,6 +64,9 @@ export function EventLogs() {
           </select>
           <input type="search" placeholder="Search messages" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search messages" />
           <button className="btn" onClick={exportCsv} disabled={!shown.length}>Export CSV</button>
+          <button className="btn primary" onClick={() => void exportReport("md")} title="Full session report: link, catalogue, screening, inspection, what-if, LLUVIA, events">Export report</button>
+          <button className="btn" onClick={() => void exportReport("json")}>Report (JSON)</button>
+          {repErr && <span className="error small">{repErr}</span>}
         </div>
       </header>
       {err && <p className="warn-text">Could not load history: {err}. Showing live events only.</p>}

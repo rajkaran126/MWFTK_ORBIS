@@ -122,6 +122,7 @@ class MissionSession:
     live_screening: dict | None = None
     live_inspect: dict | None = None
     live_whatif: dict | None = None
+    lluvia_log: list = field(default_factory=list)  # recent LLUVIA exchanges (question, answer, tool trace) for reports
     live_monitor: object = None
     # Phase 09 — optimisation report, counterfactual branch set, synchronised branch selection
     optimization: dict | None = None

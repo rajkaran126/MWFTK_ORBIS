@@ -100,6 +100,11 @@ class Lluvia:
                     if not text:
                         text = f"(no answer: {cand.get('finishReason', 'empty response')})"
                     session.log("LLUVIA", f"{AGENT_NAME} answered ({len(trace)} tool call{'s' if len(trace) != 1 else ''})")
+                    log = getattr(session, "lluvia_log", None)
+                    if log is not None:
+                        log.append({"utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "question": msgs[-1]["text"][:500],
+                                    "answer": text[:2000], "tools": [f"{t['tool']}{'' if t['ok'] else ' (error)'}" for t in trace]})
+                        del log[:-50]
                     return {"reply": text, "trace": trace, "events": events, "model": self.model}
                 if len(trace) >= MAX_TOOL_ROUNDS * 4:
                     break

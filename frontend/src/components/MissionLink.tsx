@@ -118,10 +118,10 @@ export function PairSimulatorPanel() {
         <dt>Session revision</dt><dd className="mono">{m.link?.revision ?? "—"}</dd>
       </dl>
       <div className="panel-tools">
-        <button className="btn primary" onClick={() => void issue()} disabled={!m.link?.required}>Pair simulator</button>
+        <button className="btn primary" onClick={() => void issue()} disabled={m.link?.required === false}>Pair simulator</button>
         <button className="btn" onClick={() => void unpair("simulator")} disabled={!r?.simulator.paired}>Unpair simulator</button>
       </div>
-      {!m.link?.required && <p className="muted small">Pairing is disabled on this server (VYOMA_LINK_REQUIRED=false).</p>}
+      {m.link?.required === false && <p className="muted small">Pairing is disabled on this server (VYOMA_LINK_REQUIRED=false).</p>}
       {code && left > 0 && (
         <div className="pair-code">
           <div className="mono" style={{ fontSize: 40, letterSpacing: 8 }}>{code.code}</div>

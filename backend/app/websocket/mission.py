@@ -370,6 +370,10 @@ async def link_watchdog(app) -> None:
         try:
             link = app.state.link
             for cid in link.timed_out():
+                p = link.peers.get(cid)
+                if p is not None and p.role in ("simulator", "ground_station"):
+                    for s in app.state.sessions.all():
+                        s.log("LINK_TIMEOUT", f"{p.role.replace('_', ' ')} silent for > 6 s: disconnected")
                 for conns in hub.connections.values():
                     ws = conns.get(cid)
                     if ws is not None:
