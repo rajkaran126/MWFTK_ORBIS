@@ -55,6 +55,15 @@ def interval(q, Q, floor: float):
     return lo, q[:, 1], q[:, 2] + Q
 
 
+def anchor(lo, hi, point, reg_floor: float):
+    """Widen the interval so it contains the deployed risk-value forecast, so the two never disagree.
+    The risk value is clipped at reg_floor (= "below 1e-6"), so a point AT the floor only needs part of the
+    interval below the floor; a point above it is added to the interval. Widening never lowers coverage."""
+    lo, hi, point = (np.asarray(a, dtype=float) for a in (lo, hi, point))
+    above = point > reg_floor
+    return np.where(above, np.minimum(lo, point), np.minimum(lo, reg_floor)), np.where(above, np.maximum(hi, point), hi)
+
+
 def evaluate(lo, hi, y, groups: dict | None = None) -> dict:
     cov = (y >= lo - EPS) & (y <= hi + EPS)
     out = {"nominal": NOMINAL, "coverage": float(cov.mean()), "mean_width": float((hi - lo).mean()),

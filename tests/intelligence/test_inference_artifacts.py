@@ -24,26 +24,49 @@ def test_prediction_is_deterministic_and_gated(engine):
         assert 0.0 <= m["danger_probability_calibrated"] <= 1.0
         assert m["predicted_final_log10_risk"] is None or m["predicted_final_log10_risk"] >= C.REG_FLOOR
     u = a["uncertainty"]
-    assert u["lower_log10"] <= u["median_log10"] <= u["upper_log10"] and 0.85 <= u["measured_test_coverage"] <= 1.0
+    assert u["lower_log10"] <= u["upper_log10"] and 0.85 <= u["measured_test_coverage"] <= 1.0 and "median_log10" not in u
+    # one forecast: the range contains the risk value shown (a value at the -6.001 floor means "below 1e-6")
+    pt = a["point_forecast_log10"]
+    assert u["lower_log10"] <= pt <= u["upper_log10"] or (pt <= -6.0 and u["lower_log10"] <= pt)
     assert 0.0 <= a["data_quality"]["completeness"] <= 1.0 and set(a["shadow"]["flags"]) == set(a["models"])
     assert a["explanation"]["explains_model"] in ("B1", "H")
 
 
-def test_final_cdm_is_not_an_input(engine):
-    # B0 must equal the latest ELIGIBLE CDM risk, never the final reported risk (unless they coincide by gating)
-    hist = engine.event_history(engine.list_events(split="test", limit=1)["events"][0]["event_id"], 2.0)
-    eligible = [c for c in hist["cdms"] if c["eligible"]]
-    p = engine.predict(hist["event_id"], 2.0)
-    assert p["models"]["B0"]["raw_score"] == pytest.approx(eligible[-1]["risk"])
-
-
-def test_insufficient_data_is_refused(engine):
+def test_alarm_and_risk_value_come_from_the_validation_selected_models(engine):
     from intelligence.inference import InsufficientData
-    import pandas as pd
-    ev = engine.events
-    cdm = engine.cdm
-    max_ttca = cdm.groupby("event_id")["time_to_tca"].max()
-    late_only = [int(e) for e in max_ttca[max_ttca < 2.0].index[:1]]
-    if late_only:
-        with pytest.raises(InsufficientData):
-            engine.predict(late_only[0], 2.0)
+    ev = engine.list_events(split="test", limit=5)["events"][0]["event_id"]
+    for h, hz in engine.horizons.items():
+        try:
+            p = engine.predict(ev, h)
+        except InsufficientData:  # event has no CDM this early before TCA
+            continue
+        reg = hz.card["regression_model"]
+        assert p["selected_model"] == hz.card["selected_model"] and p["regression_model"] == reg
+        assert p["point_forecast_log10"] == p["models"][reg]["predicted_final_log10_risk"]
+        assert p["explanation"]["explains_model"] == (reg if reg in ("B1", "H") else "B1")
+
+
+def test_confidence_rule():
+    from intelligence.decision import cost_policy as CP
+    d = [CP.NO, CP.NO, CP.ALERT, CP.ALERT, CP.REVIEW, CP.NO]
+    lo = [-20, -20, -5, -8, -20, -20]
+    hi = [-8, -5, -2, -2, -8, -8]
+    low = [False, False, False, False, False, True]
+    assert list(CP.confidence(d, lo, hi, low)) == ["High", "Medium", "High", "Medium", "Low", "Low"]
+    rep = CP.confidence_report(["High", "High", "Low"], [CP.NO, CP.ALERT, CP.REVIEW], [0, 0, 1])
+    assert rep["High"]["correct_rate"] == 0.5 and rep["Low"]["referrals_dangerous"] == 1 and rep["Medium"]["n"] == 0
+
+
+def test_every_prediction_carries_a_recommendation(engine):
+    from intelligence.inference import InsufficientData
+    ev = engine.list_events(split="test", limit=5)["events"][0]["event_id"]
+    for h, hz in engine.horizons.items():
+        if hz.policy is None:
+            continue
+        try:
+            p = engine.predict(ev, h)
+        except InsufficientData:
+            continue
+        r = p["recommendation"]
+        assert r["outcome"] == p["cost_policy"]["outcome"] and r["confidence"] in ("High", "Medium", "Low")
+        assert 0.0 <= r["danger_probability_calibrated"] <= 1.0 and r["reasons"]

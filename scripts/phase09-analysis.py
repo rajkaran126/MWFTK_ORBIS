@@ -4,7 +4,7 @@ only; every reported number is measured on held-out TEST events.
 
     python scripts/phase09-analysis.py
 
-Writes intelligence/trained_models/h*/policy.json and drift.joblib, and docs/data/phase09_results.json.
+Writes intelligence/trained_models/h*/policy.json, decisions.json and drift.joblib, and docs/data/phase09_results.json.
 """
 import json
 import sys
@@ -22,6 +22,7 @@ from intelligence.analysis.batch import run  # noqa: E402
 from intelligence.decision import cost_policy as CP  # noqa: E402
 from intelligence.evaluation.metrics import classification, expected_calibration_error, regression  # noqa: E402
 from intelligence.feature_engineering.features import FEATURE_NAMES  # noqa: E402
+from intelligence.inference import LOW_COMPLETENESS, MIN_CDMS  # noqa: E402
 from intelligence.reliability.drift import NoveltyDetector, disagreement, feature_drift  # noqa: E402
 from intelligence.uncertainty.quantile import evaluate as interval_eval  # noqa: E402
 
@@ -56,6 +57,21 @@ def main():
         nd = NoveltyDetector().fit(tr["X"])
         joblib.dump(nd, hd / "drift.joblib")
         _, nov_te = nd.score(te["X"])
+        # confidence label of every test decision (same rule and warnings as the API), measured against the true outcome
+        pol["interval_test_coverage"] = interval_eval(te["unc"]["lo"], te["unc"]["hi"], te["y_final"])["coverage"]  # anchored range
+        low = (te["n_cdm"] < MIN_CDMS) | (te["completeness"] < LOW_COMPLETENESS) | nov_te  # wide interval is not a data warning
+        lab_te = CP.confidence(d_te, te["unc"]["lo"], te["unc"]["hi"], low)
+        pol["confidence_test"] = CP.confidence_report(lab_te, d_te, te["y"])
+        # per-event decisions for the event list (validation + test events only; training events are in-sample)
+        d_va = CP.decide(va["p"][sel], va["unc"]["hi"], suff(va) if pol.get("use_data_sufficiency", True) else np.ones(len(va["y"]), bool),
+                         pol["t_alert"], pol["t_clear"], pol["use_uncertainty"])
+        low_va = (va["n_cdm"] < MIN_CDMS) | (va["completeness"] < LOW_COMPLETENESS) | nd.score(va["X"])[1]
+        lab_va = CP.confidence(d_va, va["unc"]["lo"], va["unc"]["hi"], low_va)
+        names = ("NO_MANOEUVRE", "MANOEUVRE_ASSESSMENT", "HUMAN_REVIEW")
+        (hd / "decisions.json").write_text(json.dumps({str(int(i)): [names[int(dd)], str(lb), round(float(pp), 4)]
+                                                       for part, dv, lv in ((va, d_va, lab_va), (te, d_te, lab_te))
+                                                       for i, dd, lb, pp in zip(part["ids"], dv, lv, part["p"][sel])}))
+        (hd / "policy.json").write_text(json.dumps({k: v for k, v in pol.items()}, indent=1, default=float))
         flags = {m: te["p"][m] >= thr[m] for m in te["p"]}
         drift = feature_drift(tr["X"], te["X"], FEATURE_NAMES)
         shadow = {"disagreement_test": disagreement(flags), "novel_rate_test": float(nov_te.mean()),

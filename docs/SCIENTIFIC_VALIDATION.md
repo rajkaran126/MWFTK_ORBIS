@@ -2,7 +2,7 @@
 
 **Validation rules:**
 - **Horizons:** 144/120/96/72/48 h; eligible CDMs satisfy time-to-TCA ≥ H. The final reported risk is the target and never a feature (tested).
-- **Partitioning:** event-disjoint, training-only preprocessing, validation-only selection, calibration and thresholds; the test set is touched once. There are no real timestamps, so none were invented and the split is grouped, not chronological.
+- **Partitioning:** event-disjoint and chronological by recovered TCA date ([DATING.md](DATING.md)); training-only preprocessing; early stopping on the latest training events; calibration and thresholds on validation; model selection by forward-chaining cross-validation over train + validation; the test set is touched once.
 - **Metrics:** MAE, RMSE, precision, recall, F1, F2, PR-AUC (bootstrap CI), ROC-AUC, Brier, ECE, missed dangerous events, false-alert proxy, interval coverage and the ESA score (L = MSE_HR/F2) on the held-out split. These are not comparable to the challenge leaderboard.
 - **Log risk vs Pc:** log risk is not the same as a raw Pc, and the final reported risk is not an observed collision outcome.
 
@@ -19,7 +19,7 @@ Full per-model tables: [MODEL_EVALUATION.md](MODEL_EVALUATION.md).
 - **Why unclipped:** 99.2 % of clipped targets sit at the −6.001 floor, which makes a clipped interval degenerate. This was found and corrected during the work.
 - **Test coverage (nominal 90 %):** 92.5 % / 92.7 % / 91.4 % / 91.5 % / 92.3 % across the five horizons. Mean width 13.5 → 7.7 log10 units, shrinking as TCA approaches.
 - **Limitation:** coverage of dangerous events is only 0–18 %. Marginal coverage holds, but class-conditional coverage does not, and there are too few positives to calibrate per class.
-- **Served by the engine:** lower, median and upper bounds, measured coverage, completeness, number of eligible CDMs, an Isolation Forest novelty flag and low-confidence warnings.
+- **Served by the engine:** lower and upper bounds, measured coverage, completeness, number of eligible CDMs, an Isolation Forest novelty flag and low-confidence warnings. The range is widened where needed to contain the deployed risk value (B1 or RF), so the risk value and the range never disagree; widening can only raise coverage (measured on test: 93.4-98.1 %), and the policy and confidence labels use this same range.
 - **In the decision policy:** a confident model whose interval spans 1e-6 escalates to human review.
 - **UI:** the Prediction page shows an uncertainty bar and a reliability panel.
 

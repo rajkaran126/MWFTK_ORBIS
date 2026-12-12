@@ -21,7 +21,7 @@ export function markerMaterial(): THREE.ShaderMaterial {
       void main() {
         vColor = color;
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_Position = projectionMatrix * mv;
+        gl_Position = size > 0.0 ? projectionMatrix * mv : vec4(2., 2., 2., 1.);
         gl_PointSize = size * uPixelRatio;
         #include <logdepthbuf_vertex>
       }`,
@@ -39,6 +39,7 @@ export function markerMaterial(): THREE.ShaderMaterial {
         if (disc <= 0.0) discard;
         vec3 col = mix(vec3(0.03, 0.04, 0.08), vColor, core);      // dark outline keeps dots readable on Earth and space
         gl_FragColor = vec4(col, disc);
+        #include <colorspace_fragment>
       }`,
   });
 }

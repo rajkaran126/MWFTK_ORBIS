@@ -16,7 +16,8 @@ describe("ground station", () => {
     for (const k of ["Tracked objects", "Active conjunctions", "Pending operator reviews", "Model availability"]) expect(screen.getByText(k)).toBeTruthy();
     expect(screen.getAllByText("—").length).toBeGreaterThan(3); // unknown, not invented
     expect(screen.getByText("Prediction history")).toBeTruthy();
-    expect(screen.getByText(/Arrives in Phase 06/)).toBeTruthy();
+    expect(screen.getByText("Decision status")).toBeTruthy();
+    expect(screen.getByText(/pair this laptop to see the live state/)).toBeTruthy(); // waiting, not a fake decision
   });
 
   it("top bar reports genuine connection state", () => {
@@ -26,11 +27,11 @@ describe("ground station", () => {
   });
 
   it("sidebar collapses and remembers it", () => {
-    localStorage.removeItem("vyoma.gsNav");
+    localStorage.removeItem("orbis.gsNav");
     at("/ground-station");
     fireEvent.click(screen.getByLabelText("Collapse navigation"));
     expect(document.querySelector(".gs")?.classList.contains("is-collapsed")).toBe(true);
-    expect(localStorage.getItem("vyoma.gsNav")).toBe("collapsed");
+    expect(localStorage.getItem("orbis.gsNav")).toBe("collapsed");
   });
 
   it("event logs render and the synthetic clock controls are gone", () => {

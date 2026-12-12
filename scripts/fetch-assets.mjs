@@ -1,4 +1,4 @@
-// Fetch VYOMA's public NASA visual assets and verify them (exact size + file signature).
+// Fetch ORBIS's public NASA visual assets and verify them (exact size + file signature).
 // Usage (Windows trusted certificates, verification stays on):  node --use-system-ca scripts/fetch-assets.mjs
 // Files already present with the expected size are skipped.
 import { mkdir, stat, writeFile } from "node:fs/promises";

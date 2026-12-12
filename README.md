@@ -1,4 +1,4 @@
-# VYOMA — Predict. Decide. Validate.
+# ORBIS — Predict. Decide. Validate.
 
 Satellite conjunction-risk prediction and mission-control platform for STAR FORGE (Software track, SW-5).
 Team MWFTK (Mythical Warriors Forged Through Kaos).
@@ -7,27 +7,176 @@ Two browsers (space simulator + ground station) share **one** FastAPI server, **
 mission session and **one** simulation clock. All simulated scenarios are synthetic; no real spacecraft
 are commanded.
 
-## Quick start (host laptop)
+## Setting up ORBIS on your own laptop (for teammates)
+
+Follow these steps in order. They work on Windows (PowerShell); macOS and Linux commands are given where they differ.
+Some things are **not on GitHub** on purpose: secret keys, the training data and the trained models. These steps
+tell you how to get each one.
+
+### Step 1: Install the tools (once)
+
+| Tool | Version | Where to get it |
+|---|---|---|
+| Git | any recent | https://git-scm.com/downloads |
+| Python | **3.11** (3.11 or newer is required; the team uses 3.11.9) | https://www.python.org/downloads/ (tick "Add python.exe to PATH") |
+| Node.js | **20 or newer** (the team uses 26) | https://nodejs.org/ |
+
+Check them in a new terminal: `git --version`, `python --version`, `node --version`.
+
+### Step 2: Download the project
 
 ```powershell
-copy .env.example .env
-.\scripts\start-vyoma.ps1          # dev: API :8000 + UI :3000 (proxy)
-.\scripts\start-vyoma.ps1 -Prod    # single server on :3000 serving the built UI
+git clone https://github.com/rajkaran126/MWFTK_ORBIS.git
+cd MWFTK_ORBIS
 ```
 
-The second laptop just opens `http://<host-ip>:3000/ground-station`. On Windows allow inbound TCP 3000
-on the **Private** network profile:
-`New-NetFirewallRule -DisplayName "VYOMA 3000" -Direction Inbound -Protocol TCP -LocalPort 3000 -Profile Private -Action Allow`
-
-## Tests
+### Step 3: Install the Python and website packages
 
 ```powershell
-.\.venv\Scripts\python -m pytest
-cd frontend; npm test
+python -m venv .venv
+.\.venv\Scripts\python -m pip install -r backend\requirements.txt
+cd frontend; npm install; cd ..
 ```
 
-## Database (optional in Phase 00)
-`docker compose up -d db` (or local Supabase), set `DATABASE_URL`, then `python scripts/apply-migrations.py`.
+macOS / Linux: `python3 -m venv .venv`, then `.venv/bin/python -m pip install -r backend/requirements.txt`.
+(`scripts/start-orbis.ps1` also does this automatically the first time if you skip it.)
+
+### Step 4: Create your settings file (`.env`)
+
+The real `.env` is never shared or put on GitHub, because it holds passwords and keys. Make your own copy:
+
+```powershell
+copy .env.example .env        # macOS / Linux: cp .env.example .env
+```
+
+Open `.env` in a text editor and fill it in using this table. Only the operator token is needed to start;
+everything else can stay empty and that feature simply switches off.
+
+| Setting | What to put | Needed for |
+|---|---|---|
+| `ORBIS_OPERATOR_TOKEN` | Any secret word you choose (replace `change-me`). You type it on the Ground Station when pairing. | Pairing the two screens (**required**) |
+| `ORBIS_GEMINI_API_KEY` | Free key from https://aistudio.google.com/apikey | LLUVIA chatbot (main) |
+| `ORBIS_GROQ_API_KEY` | Free key from https://console.groq.com/keys | LLUVIA backup 1 |
+| `ORBIS_OPENROUTER_API_KEY` | Free key from https://openrouter.ai/keys | LLUVIA backup 2 |
+| `SPACETRACK_IDENTITY`, `SPACETRACK_PASSWORD` | Your **own** free Space-Track.org login (e-mail and password; sign up at https://www.space-track.org/auth/createAccount). Do not share logins: Space-Track's rules forbid it. | Current Conjunctions page and the debris watch colours |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Either ask the team lead for the team project's URL and secret key (send privately, never in chat groups or GitHub), or create your own free project at https://supabase.com (see Step 8). | Saving the mission log between restarts |
+| `DATABASE_URL` | Leave empty (only used for a plain PostgreSQL database when Supabase is not set). | — |
+| All other settings | Keep the values from `.env.example`. | — |
+
+You need at least one of the three LLUVIA keys for the chatbot to work; with none, the chatbot shows "unavailable".
+Never put real keys in `.env.example`, in code, or in a commit.
+
+### Step 5: Get the training data (not on GitHub, about 225 MB)
+
+1. **ESA Kelvins collision-avoidance dataset.** Open https://kelvins.esa.int/collision-avoidance-challenge/data/,
+   download `train_data.zip`, unzip it and put `train_data.csv` in `data/raw/kelvins/`
+   (so the file is `data/raw/kelvins/train_data.csv`). Details and checksums: `data/metadata/kelvins_cac_train.md`.
+2. **Space-weather record** (used to put the events in time order):
+   ```powershell
+   .\.venv\Scripts\python scripts\fetch-space-weather.py
+   ```
+   This writes `data/raw/space_weather/SW-All.csv`.
+
+### Step 6: Train the AI models (not on GitHub)
+
+```powershell
+.\.venv\Scripts\python scripts\train-models.py          # all horizons: 6, 5, 4, 3 and 2 days
+.\.venv\Scripts\python scripts\phase09-analysis.py      # decision policy, confidence labels, drift checks
+```
+
+Run them in this order; the second one needs the models from the first. They write `intelligence/trained_models/`
+and `data/processed/`. The analysis step alone takes a few minutes. Without these steps the website still runs, but
+the AI Risk Prediction, Decision Center and Risk Analytics pages show that the models are not available.
+
+Shortcut: instead of training, you can copy the folders `intelligence/trained_models/` and `data/processed/` from a
+teammate's laptop (USB or a private team drive) into the same places. Do not upload them to GitHub.
+
+### Step 7 (optional): Earth, Moon and star pictures for the 3D view
+
+The Earth and Moon pictures are already in the repository. The star background is optional; without it a generated
+starfield is shown. To install it:
+
+```powershell
+node --use-system-ca scripts\fetch-assets.mjs                  # downloads the NASA pictures (star map is about 36 MB)
+.\.venv\Scripts\python -m pip install OpenEXR pillow
+.\.venv\Scripts\python scripts\convert-starmap.py              # turns the star map into a light JPEG
+```
+
+### Step 8 (optional): Your own Supabase database
+
+Skip this if you use the team project's URL and key. To make your own: create a free project at
+https://supabase.com, then in its **SQL editor** run these two files from `supabase/migrations/`, in this order:
+
+1. `20261210000000_initial_schema.sql`
+2. `20261212000000_lock_down_tables.sql`
+
+Then put the project URL and its **secret** key (Project Settings → API keys) in `.env` as `SUPABASE_URL` and
+`SUPABASE_SERVICE_ROLE_KEY`. System Settings shows `database ok` when it works.
+
+### Step 9: Start ORBIS
+
+```powershell
+.\scripts\start-orbis.ps1          # development: API on :8000 + website on :3000
+.\scripts\start-orbis.ps1 -Prod    # demo: one server on :3000 serving the built website (recommended for two laptops)
+```
+
+macOS / Linux: `./scripts/start-orbis.sh` (add `--prod` for the demo mode). The script first runs a preflight check
+and stops with clear `FAIL` lines if something is missing (wrong Python or Node version, missing packages, and so on).
+
+To start the two parts by hand instead (two terminals):
+
+```powershell
+.\.venv\Scripts\python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
+cd frontend; npm run dev
+```
+
+Then open **http://localhost:3000**:
+
+* `http://localhost:3000/simulator`: the 3D Simulator (Laptop 01)
+* `http://localhost:3000/ground-station`: the Ground Station (Laptop 02)
+
+### Step 10: Pair the two screens
+
+1. On the Ground Station, type your `ORBIS_OPERATOR_TOKEN` and press **Claim**.
+2. Go to **System Settings → Mission Link → Pair simulator** to get a six-digit code.
+3. On the Simulator, type the code and press **Pair**.
+
+Pairing is remembered after restarts. Keep one tab per screen. For the full guide to every page, see
+[docs/USER_GUIDE.md](docs/USER_GUIDE.md), or ask the LLUVIA chatbot on the Ground Station.
+
+### Using two laptops
+
+Run ORBIS on one laptop (the host, ideally with `-Prod`). The script prints the host's address, for example
+`http://192.168.1.20:3000`. Both laptops must be on the same Wi-Fi. On the second laptop open
+`http://<host-ip>:3000/ground-station` (or `/simulator`). On a Windows host, set the Wi-Fi network to **Private**
+and allow port 3000 once, in an administrator PowerShell:
+
+```powershell
+New-NetFirewallRule -DisplayName "ORBIS 3000" -Direction Inbound -Protocol TCP -LocalPort 3000 -Profile Private -Action Allow
+```
+
+### Check that everything works
+
+```powershell
+.\.venv\Scripts\python -m pytest       # backend tests
+cd frontend; npm test; cd ..           # website tests
+.\.venv\Scripts\python scripts\preflight.py
+```
+
+Tests that need the training data or trained models are skipped (not failed) until Steps 5 and 6 are done.
+
+### Common problems
+
+| Problem | Fix |
+|---|---|
+| `python` or `node` is not recognised | Reinstall it with "Add to PATH" ticked, then open a new terminal. |
+| `start-orbis.ps1 cannot be loaded because running scripts is disabled` | Run once: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` |
+| Port 8000 or 3000 is already in use | Close the other ORBIS window, or restart the laptop. |
+| Every page shows dashes / "Waiting for the mission server" | The API is not running, or this screen is not paired (Step 10). |
+| LLUVIA says "unavailable" | Add at least one LLUVIA key to `.env` and restart the API. |
+| Current Conjunctions is empty | Add your Space-Track login to `.env` and restart the API. |
+| AI pages say the models are not available | Do Steps 5 and 6, or copy the trained models from a teammate. |
+| `fetch-assets.mjs` fails with a certificate error | Keep the `--use-system-ca` flag as shown. |
 
 ## Layout
 `frontend/` React+TS+Vite · `backend/` FastAPI · `intelligence/` ML pipeline · `supabase/migrations/` schema ·
@@ -35,7 +184,7 @@ cd frontend; npm test
 
 ---
 
-# Feature guide — what VYOMA does today and why
+# Feature guide — what ORBIS does today and why
 
 This section explains every feature built so far (Phases 00–08 and the live-monitoring extension): what you see, why it exists, and what the
 numbers mean. Two rules apply everywhere:
@@ -78,14 +227,14 @@ A "planet jumping" landing page with two worlds:
 * **Earth → "Enter Workspace"** opens the Ground Station (laptop 2, mission control).
 * **Mars → "Enter Simulation"** opens the Space Simulator (laptop 1, the 3-D space view).
 
-*Why:* the judges immediately see that VYOMA is two cooperating systems, and each laptop knows which one to open.
+*Why:* the judges immediately see that ORBIS is two cooperating systems, and each laptop knows which one to open.
 
 ## 3. Synthetic scenarios (shared by both laptops)
 
 | Scenario | Set-up | Expected decision | Why it exists |
 |---|---|---|---|
 | **A — close crossing** | 180 m radial miss, 62° crossing, 7.8 km/s relative speed, synthetic covariance | Manoeuvre assessment | shows a dangerous case end-to-end |
-| **B — distant pass** | 9.5 km miss, synthetic covariance | No manoeuvre | shows VYOMA does **not** act on every alert |
+| **B — distant pass** | 9.5 km miss, synthetic covariance | No manoeuvre | shows ORBIS does **not** act on every alert |
 | **C — incomplete information** | 1.4 km miss, **no covariance** | Human review | shows honest escalation when data is missing |
 
 All three start at epoch 2026-12-10 00:00 UTC, with the closest approach designed for T+40 min (2,400 s). Each is built by
@@ -113,7 +262,7 @@ Reference frame: ECI J2000, km and km/s. Without covariance the app shows
   rim. The sun direction is computed from the simulated time, so the terminator is in the right place.
 * **Real star background:** NASA SVS star map in correct celestial orientation, with the **Moon** at its computed
   position, true size and tidal locking.
-* **Spacecraft:** VYOMA-1 (purple, primary) and the secondary object (orange, a spent upper stage), modelled in Blender.
+* **Spacecraft:** ORBIS-1 (purple, primary) and the secondary object (orange, a spent upper stage), modelled in Blender.
 * **Orbit lines:** one orbital period of each object's current orbit.
 * **Closest-approach marker:** where and when the two objects come nearest.
 * **Digital-twin candidates (dashed):** cyan = passed validation, red = rejected, bright cyan (thicker) = approved; the original orbit is purple. These are
@@ -243,7 +392,7 @@ Measured results in Scenario A (computed live, not scripted):
 * +3 m/s → **rejected**, over the fuel budget.
 
 **Approval (human in the loop).** Approving requires the ground-station role, the operator token (set
-`VYOMA_OPERATOR_TOKEN` in `.env`) and a confirmation tick. The server re-checks the session, the timeline generation,
+`ORBIS_OPERATOR_TOKEN` in `.env`) and a confirmation tick. The server re-checks the session, the timeline generation,
 the candidate's status, that the orbit hasn't changed since the candidate was simulated, that the burn time is still
 in the future, and that no other burn is pending. Duplicate or stale approvals are refused.
 
@@ -281,7 +430,7 @@ A guided, **server-driven** run of the whole workflow. The server owns the stage
 | 5 Judge authorisation | 1:20–… | "Awaiting authorisation" | **AUTHORISE SIMULATED MANOEUVRE**. The demo holds (clock paused) until the judge presses it and can never skip it |
 | 6 Execution and results | | Execution camera, thruster plume, Δv arrow, revised orbit | Approval, execution, before and after numbers |
 | 7 Alternatives | ~2:00 | Network view | Scenario B → no manoeuvre, Scenario C → human review |
-| 8 Finale | ~2:15–2:30 | Cinematic view, "VYOMA — PREDICT. DECIDE. VALIDATE." | Mission summary and the **measured** duration |
+| 8 Finale | ~2:15–2:30 | Cinematic view, "ORBIS — PREDICT. DECIDE. VALIDATE." | Mission summary and the **measured** duration |
 
 **Controls:** start (with the operator token), pause, resume, next stage, restart (a fresh timeline that invalidates old approvals), and exit to Research Mode. The presenter's narration is shown on the ground station.
 *Why:* judges see the complete workflow in about 2.5 minutes without waiting, but nothing is faked or pre-recorded.
@@ -308,12 +457,65 @@ samples.
 *Why:* operators see real spacecraft with honest labels: published data, estimates and telemetry are never presented as each other.
 Details, attribution and measurements: [docs/GODS_EYE_VIEW_INTEGRATION.md](docs/GODS_EYE_VIEW_INTEGRATION.md).
 
+### 6.11 Current Conjunctions (Space-Track, real and current)
+
+* Public conjunction data messages from Space-Track.org (`cdm_public`, last 3 days), fetched by the server at most once
+  an hour with the credentials in `.env` (`SPACETRACK_IDENTITY`, `SPACETRACK_PASSWORD`) and cached in
+  `data/raw/spacetrack/`. Endpoint: `/api/spacetrack/cdm`.
+* Messages are grouped into conjunction events (same object pair and TCA; the two mirrored copies of each update are
+  kept once), each with its published Pc history; a filter shows debris conjunctions only.
+* Pc and minimum range are Space-Track's published values, not ORBIS outputs. These messages have no covariance, so
+  they are displayed, never fed to the Kelvins-trained models. Space-Track's user agreement limits redistribution.
+
+**Debris watch (catalogue-based debris detection, `backend/app/live/debris.py`).** On the same Space-Track events:
+every conjunction with an object typed DEBRIS is detected; the threatened object is identified (active payload, rocket
+body or other debris); each fragment is traced to its breakup source from its designation ("FENGYUN 1C DEB" ->
+FENGYUN 1C) and sources are ranked; the published Pc trend gives a display tier (HIGH: Pc >= 1e-3, or >= 1e-4 and
+rising >= 10x; ELEVATED: Pc >= 1e-4; MONITOR otherwise). The tiers are ORBIS's display rule, not an operational
+standard. LLUVIA can query it with the read-only tool `get_current_conjunctions` (cached data, no network call).
+
+**In the 3D views.** The objects in upcoming debris conjunctions (fragments and the objects they threaten) are added
+to the live catalogue from Space-Track's current element sets (class `gp`, one query cached for an hour) and drawn in
+the tier colour (orange ELEVATED, red HIGH) on the simulator globe and the ground-station view. Selecting one shows
+its partner, TCA, Space-Track Pc and breakup source.
+
+### 6.12 Saving the mission log (Supabase)
+
+The server saves every log entry (predictions, decisions, pairing, LLUVIA, manoeuvres) to Supabase table
+`simulation_events` every 2 s and reloads the last 200 on start, so the Event Log and the Overview survive restarts.
+Set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (the secret key, server side only) in `.env`. Once per project, run
+in the Supabase SQL editor, in order: `supabase/migrations/20261210000000_initial_schema.sql`, then
+`supabase/migrations/20261212000000_lock_down_tables.sql` (enables Row Level Security, so the public key can read or
+write nothing). System Settings shows `database ok` when it works; saving failures are retried and never block the app.
+`DATABASE_URL` (plain PostgreSQL) is only used when Supabase is not set.
+
+### 6.13 LLUVIA assistant providers
+
+LLUVIA uses Google Gemini (`ORBIS_GEMINI_API_KEY`, default model `gemini-3.5-flash-lite`). If Gemini fails or is not
+configured it falls back to Groq (`ORBIS_GROQ_API_KEY`, default `openai/gpt-oss-120b`), then to OpenRouter
+(`ORBIS_OPENROUTER_API_KEY`, default `nvidia/nemotron-3-ultra-550b-a55b:free`; free models can be busy, so any `:free` model that supports tools can replace it); both use OpenAI-compatible chat completions with
+the same validated tools and rules. The answer reports which provider replied. Keys stay on the server.
+
+LLUVIA also answers any question about using the website. Its tool `get_website_guide` reads the matching sections of
+[docs/USER_GUIDE.md](docs/USER_GUIDE.md), a plain-language guide to every page and feature of both screens. A fixed rule
+tells LLUVIA to answer in simple steps and to name buttons exactly as they appear on screen. When a screen changes,
+update the guide too.
+
+Mission Link pairings are stored in `data/cache/link/paired_devices.json` (git-ignored) as SHA-256 fingerprints, never
+the tokens themselves, so a server restart no longer requires pairing again.
+
 ## 7. Machine-learning protocol (why the numbers are trustworthy)
 
 * **Target:** the final reported risk of an event (CDM log10 risk, floor −30). Dangerous means ≥ −6.
 * **No leakage:** only CDMs at least *H* days before closest approach are used. The split is 70/15/15 by **event** (not
-  by message), and scalers are fitted on training data only.
-* **Model selection and calibration use the validation set only.** The test set is used once, for reporting.
+  by message) and **chronological**: dates are recovered from each CDM's space-weather values
+  ([docs/DATING.md](docs/DATING.md)). Scalers are fitted on training data only.
+* **Model selection** uses forward-chaining cross-validation over train + validation (always train on earlier events,
+  score later ones); calibration and thresholds use validation; early stopping uses the latest training events. The test
+  set is used once, for reporting. Result: the latest-CDM baseline won selection at every horizon and is the deployed
+  alarm; the learned models run alongside it in shadow mode.
+* **Per-event recommendation:** every prediction shows MANOEUVRE ASSESSMENT / NO MANOEUVRE / HUMAN REVIEW with a
+  High / Medium / Low confidence label, the calibrated probability of danger, the reasons and the event's risk history.
 * Every artefact (model card, scaler, calibration, thresholds) is versioned in `intelligence/trained_models/`.
 
 Details: [docs/SCIENTIFIC_METHODOLOGY.md](docs/SCIENTIFIC_METHODOLOGY.md).

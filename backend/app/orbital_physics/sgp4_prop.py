@@ -1,4 +1,4 @@
-"""SGP4 propagation for TLE-defined objects, converted into VYOMA's ECI (J2000 axes) frame.
+"""SGP4 propagation for TLE-defined objects, converted into ORBIS's ECI (J2000 axes) frame.
 
 SGP4 outputs TEME (true equator, mean equinox of date). Conversion used here:
     TEME --(nutation: neglected)--> MOD --(IAU-76 precession: applied)--> J2000

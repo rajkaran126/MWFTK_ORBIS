@@ -1,4 +1,4 @@
-# VYOMA — Development Progress
+# ORBIS — Development Progress
 
 Status values: PASS (verified), PARTIAL (built, not fully verified), BLOCKED, PENDING.
 
@@ -17,7 +17,7 @@ Verified 2026-12-10 on the dev machine (Windows 11, Python 3.13.7, Node 26.3).
 | Secrets excluded from Git | PASS | `.env` gitignored; `.env.example` only |
 | Initial automated tests | PASS | backend pytest 5/5, frontend vitest 6/6 |
 
-Live check: a `/simulator` tab and a `/ground-station` tab joined the same session `vyoma-default`
+Live check: a `/simulator` tab and a `/ground-station` tab joined the same session `orbis-default`
 and each showed the other as online. Measured heartbeat latency (localhost): ~1.4 ms.
 
 Known limitations / dependencies
@@ -39,7 +39,7 @@ preloader, canvas mask with fake 3D, travel transition, custom cursor) with only
 | Earth | WORKSPACE | arrival frame of TO_EARTH | TO_MARS | `/ground-station` |
 
 The portal travels Mars ↔ Earth (both directions). "Enter Simulation" / "Enter Workspace" (and the nav)
-open the workspace and join the existing mission session. Facts describe VYOMA, not planets.
+open the workspace and join the existing mission session. Facts describe ORBIS, not planets.
 
 Verified in the in-app browser (1440×900, 768×1024, 375×812; the pane forces reduced motion):
 
@@ -60,7 +60,7 @@ Tests: frontend vitest 12/12, backend pytest 5/5.
 
 Notes / limitations
 - Media streams from the user-supplied CloudFront URLs. For offline LAN demos, mirror the files and set
-  `VITE_VYOMA_MEDIA_BASE`. The footage is not committed; its licence is the team's responsibility.
+  `VITE_ORBIS_MEDIA_BASE`. The footage is not committed; its licence is the team's responsibility.
 - Fonts: SF Pro / Aalto via `local()` only; otherwise Arial / Arial Narrow.
 - `?intro=1` replays the opening; otherwise it plays once per browser session (skipped under reduced motion).
 
@@ -68,7 +68,7 @@ Suggested commit: `feat(home): Planet Jumping homepage — Mars = Simulation, Ea
 
 ## Phase 02 — Central Synchronization Engine — PASS
 
-Verified 2026-12-10. One authoritative session (`vyoma-default`) on one FastAPI worker; a 10 Hz tick advances the
+Verified 2026-12-10. One authoritative session (`orbis-default`) on one FastAPI worker; a 10 Hz tick advances the
 shared clock, propagates both objects (two-body, ECI J2000 axes, km / km/s / s) and broadcasts `STATE_UPDATE`.
 
 | Acceptance criterion | Result | Evidence |
@@ -105,7 +105,7 @@ Suggested commit: `feat(sync): Phase 02 authoritative mission engine, shared clo
 ## Spacecraft models (Blender) — DONE
 
 Blender 5.3.1 installed via winget. `scripts/blender/build_spacecraft.py` generates two original GLB models
-(VYOMA-1 primary, spent upper stage secondary) plus preview renders; see `assets/satellite_models/README.md`.
+(ORBIS-1 primary, spent upper stage secondary) plus preview renders; see `assets/satellite_models/README.md`.
 Two geometry defects found in the first preview (inverted dish, oversized nose ring) were fixed and re-rendered.
 
 ## Proposed addition — Onboard vision module
@@ -202,7 +202,7 @@ Method: `docs/SCIENTIFIC_METHODOLOGY.md`. Full generated results: `docs/MODEL_EV
 | Partitions isolated | PASS | Event-level stratified split, disjointness tested; scaler fitted on training events only (tested) |
 | Candidate models trained and compared | PASS | B0, B1 (XGBoost), B2 (GRU), H (cross-fitted hybrid) at 6/5/4/3/2 days on identical event sets |
 | Metrics from actual experiments | PASS | Generated from model cards; bootstrap 95 % CIs |
-| Versioned artifacts | PASS | `intelligence/trained_models/h*/` + `registry.json` (model ids `vyoma-<model>-h<H>`) |
+| Versioned artifacts | PASS | `intelligence/trained_models/h*/` + `registry.json` (model ids `orbis-<model>-h<H>`) |
 | Inference integrated | PASS | `/api/cdm/*`, `/api/models`, `/api/predict`, `RUN_PREDICTION`; `PREDICTION_READY` broadcast; ~0.4 s per prediction |
 | Ground station shows genuine outputs | PASS | CDM Intelligence, AI Prediction (with X-ray scan + TreeSHAP), Risk Analytics, overview history |
 | Limitations documented | PASS | Methodology §4 and below |
@@ -300,7 +300,7 @@ Suggested commit: `feat(intelligence): Phase 05 CDM pipeline, B0/B1/B2/hybrid mo
 **Authorization and execution**
 - APPROVE_MANOEUVRE checks:
   - ground-station role;
-  - operator token (`VYOMA_OPERATOR_TOKEN`, constant-time compare);
+  - operator token (`ORBIS_OPERATOR_TOKEN`, constant-time compare);
   - session;
   - candidate ID;
   - bound generation;
@@ -352,13 +352,13 @@ It uses the normal engines: session physics, digital twin, prediction service an
 
 **UI**
 - Ground station → **Presentation Mode** page: stage timeline, presenter narration, readiness table and stage content (dashboard, conjunction, historical prediction next to the synthetic recommendation, candidate A/B cards, the pulsing **AUTHORISE SIMULATED MANOEUVRE** button, before/after results, alternatives, and the final reveal with summary).
-- Simulator: stage caption and timer, "awaiting authorisation" indicator, a thruster plume plus a cyan Δv arrow on execution, candidates in cyan (rejected in red) against the purple original orbit, and a VYOMA reveal.
+- Simulator: stage caption and timer, "awaiting authorisation" indicator, a thruster plume plus a cyan Δv arrow on execution, candidates in cyan (rejected in red) against the purple original orbit, and a ORBIS reveal.
 
 **Verified**
 - pytest `tests/backend/test_phase07.py`: full run with a 30 s judge hold, pause, restart and generation invalidation, research commands blocked. Vitest timer test.
 - Live browser run with two tabs (simulator and ground station on one PC):
   - Every preload item OK except the database (not configured).
-  - Demo event 294: vyoma-b2-h2 → log10 −5.82, P(dangerous) 0.13 (flagged); decision MANOEUVRE ASSESSMENT.
+  - Demo event 294: orbis-b2-h2 → log10 −5.82, P(dangerous) 0.13 (flagged); decision MANOEUVRE ASSESSMENT.
   - Candidate A rejected (separation); candidate B validated.
   - "Next" refused during the hold.
   - Judge approval executed at T+00:02:30: miss 0.180 → 2.896 km, matching the twin's prediction (2.896 km).
@@ -389,7 +389,7 @@ Suggested commit: `feat(phase-07): server-driven 150-second presentation mode wi
   - private-network-only ASGI guard for HTTP and WebSocket;
   - readiness reports the operator token (warning on the default) and the network policy;
   - safe single command retry with the same `command_id`;
-  - LAN address detection by default gateway, plus profile, firewall and token warnings in `start-vyoma.ps1`;
+  - LAN address detection by default gateway, plus profile, firewall and token warnings in `start-orbis.ps1`;
   - `psutil` added.
 - **Docs**: [TEST_REPORT.md](TEST_REPORT.md) (coverage map, measured results, manual two-laptop checklist) and [DEPLOYMENT.md](DEPLOYMENT.md).
 - **Results**:
@@ -406,15 +406,15 @@ Suggested commit: `feat(phase-07): server-driven 150-second presentation mode wi
 See [GODS_EYE_VIEW_INTEGRATION.md](GODS_EYE_VIEW_INTEGRATION.md).
 
 - Upstream commit pinned: `c4c9ecc3`.
-- **Built:** CelesTrak OMM/SATCAT provider with compliant caching; vectorised SGP4 in VYOMA's frame; classification port; opt-in ISSLive relay; authoritative live monitor (UTC clock, catalogue versions, 1 Hz shared states); operating modes isolated from the simulation branch; LLUVIA tool layer (agent formerly SENTINEL); Live Monitoring workspace; simulator live layer (instancing, live follow, procedural articulated ISS).
+- **Built:** CelesTrak OMM/SATCAT provider with compliant caching; vectorised SGP4 in ORBIS's frame; classification port; opt-in ISSLive relay; authoritative live monitor (UTC clock, catalogue versions, 1 Hz shared states); operating modes isolated from the simulation branch; LLUVIA tool layer (agent formerly SENTINEL); Live Monitoring workspace; simulator live layer (instancing, live follow, procedural articulated ISS).
 - **Measured:** 848 real objects; ISS at 418.9 km and 7.667 km/s; SGP4 for all objects in 0.69 ms; 60 FPS with 848 objects on Intel UHD.
 - **Tests:** pytest 94, vitest 26.
 - **Bugs found and fixed:** geodetic altitude broke at the poles (cos-latitude singularity); live-follow focus lagged about 100 km behind a 7.7 km/s target.
 - **Pending:** the Gemini Live agent (awaiting the LLUVIA spec and a key), enabling ISSLive (your decision), and RTX 4050 FPS.
 
-## Change — VYOMA-1 model v2 (Blender)
+## Change — ORBIS-1 model v2 (Blender)
 
 - `scripts/blender/build_spacecraft.py` rebuilt the primary spacecraft to match the team's reference render.
   It is still fully procedural and original: aluminium bus with seams and rivets, gold MLI bands and piping, imaging camera, parabolic HGA, mast and GPS puck, bright solar arrays, and a nozzle under the bus.
-- Preview: `assets/satellite_models/previews/vyoma-primary.png` (Cycles, 128 samples, preview-only Earth and stars).
+- Preview: `assets/satellite_models/previews/orbis-primary.png` (Cycles, 128 samples, preview-only Earth and stars).
 - GLB: 989 KiB. Verified in the simulator at true size.

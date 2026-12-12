@@ -1,27 +1,27 @@
-# God's Eye View integration: live spacecraft monitoring in VYOMA
+# God's Eye View integration: live spacecraft monitoring in ORBIS
 
 **Reference:** https://github.com/bilawalsidhu/gods-eye-view, inspected at commit
 `c4c9ecc3c5ad6a9338bcd416d03473fb12fa6e11` (2026-12-11, "Merge pull request #2321"). It was cloned read-only into an
 isolated folder; none of its code was executed.
-**Approach:** selective adaptation into VYOMA's existing FastAPI, React, TypeScript and Three.js architecture. No Vue or CesiumJS
-application was added, and no completed VYOMA phase was rebuilt.
+**Approach:** selective adaptation into ORBIS's existing FastAPI, React, TypeScript and Three.js architecture. No Vue or CesiumJS
+application was added, and no completed ORBIS phase was rebuilt.
 
 ## 1. What was inspected and what was reused
 
-| Upstream file | Findings | VYOMA use |
+| Upstream file | Findings | ORBIS use |
 |---|---|---|
 | `server/providers/space/celestrak.js` | OMM JSON GP proxy, SATCAT CSV, memory + disk cache (GP 6 h, SATCAT 24 h), serve-stale on failure, host-wide hold on 403/429 with Retry-After, per-feed hold on other failures, validation, 16 MB cap | **Policy adapted** in Python: `backend/app/live/celestrak.py`, plus a hard 2-hour minimum re-fetch interval |
 | `src/data/spaceProviderRequests.js` | Upstream URLs (`gp.php?GROUP&FORMAT=json`, `satcat/records.php?GROUP&FORMAT=CSV`) | Same endpoints |
 | `src/sources/orbitalElements.js` | OMM preferred over TLE (six-digit catalogue numbers); TLE still accepted; malformed records skipped | **Parsing rules adapted**: `backend/app/live/elements.py` (uses `sgp4.omm`) |
 | `src/layers/satellites/classify.js`, `classes.js` | Class rules (stations, imaging, nav, telecom, starlink, probes, debris) from SATCAT type and status plus name patterns | **Ported** (simplified, no UCS join): `backend/app/live/classify.py`, MIT notice included |
 | `server/providers/space/issTelemetry.js` | NASA ISSLive (Lightstreamer TLCP): item list, update decoding, station-clock signal, year-less time stamp, retry ladder, **off by default** (no terms of use) | **Protocol ported**: `backend/app/live/iss_telemetry.py`, also opt-in |
-| `src/layers/satellites/issArticulation.js` | Joint axes: SARJ about the truss axis, BGA about each mast, TRRJ radiators; rate-limited turning | **Axis convention and rate limit reused**; geometry is VYOMA's own procedural model (`frontend/src/rendering/LiveLayer.tsx`) |
+| `src/layers/satellites/issArticulation.js` | Joint axes: SARJ about the truss axis, BGA about each mast, TRRJ radiators; rate-limited turning | **Axis convention and rate limit reused**; geometry is ORBIS's own procedural model (`frontend/src/rendering/LiveLayer.tsx`) |
 | `server/mcp/server.js` | Tool catalogue served over MCP, capped results with a `truncated` flag | **Pattern informed** the LLUVIA tool registry (`backend/app/agent/tools.py`) |
 | `src/data/satellites.js`, `satellitePass.js`, layer rendering (Cesium) | Cesium-specific rendering and observer pass prediction | Not reused (Cesium-bound; pass prediction out of scope) |
 | `DATA_SOURCES.md`, `LICENSE`, `THIRD_PARTY_NOTICES.md` | MIT covers code only; CelesTrak citation; ISSLive has no terms | Followed: see section 7 |
 
 **Preserved, not duplicated:**
-- VYOMA's TEME→J2000 conversion (`orbital_physics/sgp4_prop.py`); the vectorised propagator calls it.
+- ORBIS's TEME→J2000 conversion (`orbital_physics/sgp4_prop.py`); the vectorised propagator calls it.
 - GMST and Sun/Moon ephemerides (`earth.py`).
 - The Earth renderer, camera rig and floating origin.
 - The whole SW-5 CDM pipeline, including the 48-hour gate, which is untouched.
@@ -112,21 +112,21 @@ model, then executing returned calls with `POST /api/agent/tools/{name}`. The ke
 
 ## 5b. Presentation features ported from God's Eye View's satellite layer (behaviour re-implemented)
 
-These features were added after the user asked for the simulation features "of great potential to present", excluding flight/vehicle layers, Earth textures and satellite models (VYOMA keeps its own).
+These features were added after the user asked for the simulation features "of great potential to present", excluding flight/vehicle layers, Earth textures and satellite models (ORBIS keeps its own).
 
-| God's Eye View feature (module) | VYOMA implementation | What it shows |
+| God's Eye View feature (module) | ORBIS implementation | What it shows |
 |---|---|---|
 | Orbit direction chevrons (`orbitChevrons.js`) | `rendering/LiveExtras.tsx OrbitRing`: instanced cones at uniform orbital-time steps of the server's SGP4 track, constant on-screen size | prograde/retrograde direction at a glance |
 | Orbits behind the Earth (`orbits.js`, `orbitsBehindEarth` tests) | per-vertex dimming of track segments whose line of sight passes inside the Earth sphere | depth: which part of the orbit is on the far side |
 | Click selection (`interaction.js`, `clickSelect` tests) | `ClickSelect`: screen-space pick of the nearest marker within 12 px, sent as `LIVE_SELECT` (server-authoritative, both laptops follow) | point-and-select in 3-D |
 | Nearest positions (`nearestPositions` tests) | `live/proximity.py nearest` (cKDTree over the shared SGP4 states, 1 Hz) + `ProximityLines` coloured by distance | the closest catalogued objects right now, with relative speed |
 | Sensor / footprint (`sensors.js`) | `GroundTrack`: nadir line and the coverage footprint (Earth-central angle for 10° minimum elevation). No imaging-sensor pack is used | where the spacecraft can see / be seen |
-| Pass prediction (`src/data/satellitePass.js`) | `live/proximity.py passes`: SGP4 elevation scan, bisection rise/set, bounded peak, cylindrical-shadow sunlit flag; observer configurable (`VYOMA_GROUND_STATION_*`) | next passes over the ground station |
+| Pass prediction (`src/data/satellitePass.js`) | `live/proximity.py passes`: SGP4 elevation scan, bisection rise/set, bounded peak, cylindrical-shadow sunlit flag; observer configurable (`ORBIS_GROUND_STATION_*`) | next passes over the ground station |
 | Stale data (`stale` tests) | stale element sets drawn dimmer and smaller | data-quality at a glance |
-| — (VYOMA addition for SW-5) | `live/proximity.py upcoming`: 24 h vectorised-SGP4 screening of the selection against the catalogue + Brent refinement; docked/co-located objects separated; hits drawn red | upcoming close approaches from public data (preliminary, no Pc, no CDM) |
+| — (ORBIS addition for SW-5) | `live/proximity.py upcoming`: 24 h vectorised-SGP4 screening of the selection against the catalogue + Brent refinement; docked/co-located objects separated; hits drawn red | upcoming close approaches from public data (preliminary, no Pc, no CDM) |
 
 **Motion and globe controls (adapted from God's Eye View):**
-- **Satellite motion** (`layers/satellites/motion.js`): VYOMA now uses the same third-order Taylor dead reckoning between server SGP4 samples. Each marker moves as r + v·t + a·t²/2 + j·t³/6, with two-body acceleration a = −μr/|r|³ and jerk j = −μ(v/|r|³ − 3(r·v)r/|r|⁵). Upstream measured this to stay within metres of SGP4 for a minute; VYOMA's samples are 1 s apart. Code: `rendering/LiveLayer.tsx`.
+- **Satellite motion** (`layers/satellites/motion.js`): ORBIS now uses the same third-order Taylor dead reckoning between server SGP4 samples. Each marker moves as r + v·t + a·t²/2 + j·t³/6, with two-body acceleration a = −μr/|r|³ and jerk j = −μ(v/|r|³ − 3(r·v)r/|r|⁵). Upstream measured this to stay within metres of SGP4 for a minute; ORBIS's samples are 1 s apart. Code: `rendering/LiveLayer.tsx`.
 - **Globe controls** (upstream: Cesium camera handling plus `cameraVerbs.js`, `cameraGroundGuard.js`), re-implemented on three.js in `rendering/OrbitalScene.tsx GlobeControls`:
   - zoom toward the cursor on the Earth;
   - rotate, pan and zoom speed scaled by altitude;
@@ -156,7 +156,7 @@ Example results: HST against the catalogue gave COSMOS 1975 at 15.27 km and 24.7
 | Genuine data retrieval | 6 CelesTrak groups (stations, visual, gps-ops, weather, science, geo) → **848 objects**, catalogue `cat-aeb3af2f93`; SATCAT joined; 837 fresh, 6 aging, 5 stale |
 | OMM and TLE parsing | Same elements in either format give the same state to < 1 m; malformed records skipped (tests) |
 | SGP4 reference accuracy | Vallado 2006 case 00005 at t = 0: TEME position within 1e-6 km, velocity within 1e-8 km/s (test) |
-| Frame consistency | Vectorised path equals VYOMA's existing `TleObject.state_eci` to < 1 m; geodetic altitude correct at pole and equator. The J2000 z-axis lies 0.15° from the 2026 pole: precession is applied (test) |
+| Frame consistency | Vectorised path equals ORBIS's existing `TleObject.state_eci` to < 1 m; geodetic altitude correct at pole and equator. The J2000 z-axis lies 0.15° from the 2026 pole: precession is applied (test) |
 | Plausibility (live) | ISS at 418.9 km, 7.667 km/s (published orbit ≈ 51.63°, 15.50 rev/day) |
 | Data freshness | Per-object, per-feed and throttling status shown on the ground station, in the simulator HUD and in the tools |
 | Provider failure handling | Mocked CelesTrak: TTL, 2-hour minimum, stale-serving when offline, disk cache survives restart, 429 holds every feed, garbage rejected, invalid group refused (tests) |
@@ -174,10 +174,10 @@ Example results: HST against the catalogue gave COSMOS 1975 at 15.27 km and 24.7
 - **Not copied:** upstream branding, its ISS and Tiangong glTF models, the UCS database, the TeleGeography, OSM and FIRMS datasets, and the amateur "classified" element sets.
 - CelesTrak is cited in the UI (Live Monitoring → Data provenance) and in the docs. ISSLive is opt-in because it publishes no terms.
 
-## 8. Original VYOMA contributions in this extension
+## 8. Original ORBIS contributions in this extension
 
 - The authoritative live monitor: one SGP4 evaluation shared by all clients, catalogue versioning, operating modes and isolation from the simulation branch.
-- Vectorised SGP4 with VYOMA's frame chain; pole-safe WGS-84 geodetic conversion.
+- Vectorised SGP4 with ORBIS's frame chain; pole-safe WGS-84 geodetic conversion.
 - The live/simulation command guards and the presentation interaction.
 - The LLUVIA tool registry, its validation and its audit-logged UI actions.
 - The Live Monitoring workspace, the simulator live layer, the procedural articulated ISS model and the live-follow camera.
@@ -186,10 +186,10 @@ Example results: HST against the catalogue gave COSMOS 1975 at 15.27 km and 24.7
 ## 9. Configuration (`.env`)
 
 ```
-VYOMA_LIVE_GROUPS=stations,visual,gps-ops,weather,science,geo
-VYOMA_LIVE_STATE_HZ=1
-VYOMA_ISS_TELEMETRY_ENABLED=false     # opt-in: the feed publishes no terms of use
-VYOMA_LIVE_AUTOLOAD=true              # tests set false: they never contact providers
+ORBIS_LIVE_GROUPS=stations,visual,gps-ops,weather,science,geo
+ORBIS_LIVE_STATE_HZ=1
+ORBIS_ISS_TELEMETRY_ENABLED=false     # opt-in: the feed publishes no terms of use
+ORBIS_LIVE_AUTOLOAD=true              # tests set false: they never contact providers
 ```
 
 ## 10. Known limitations
@@ -202,7 +202,7 @@ VYOMA_LIVE_AUTOLOAD=true              # tests set false: they never contact prov
 
 ## 7. Live collision monitor (simulator rework)
 
-The simulator now starts in live monitoring (`VYOMA_DEFAULT_MODE=live_monitoring`; tests use `simulation`). Behaviour follows
+The simulator now starts in live monitoring (`ORBIS_DEFAULT_MODE=live_monitoring`; tests use `simulation`). Behaviour follows
 God's Eye View's satellite handling: click a dot to open it and track it, the orbit is drawn through the object's live position,
 and the globe turns under drag. Its hosted app requires a Google sign-in, so this is based on its public source, not a live session.
 
@@ -212,7 +212,7 @@ and the globe turns under drag. Its hosted app requires a Google sign-in, so thi
 | Model size | Same idea as Cesium's `minimumPixelSize`: the model is at true size up close and is enlarged just enough to stay 56 px tall when zoomed out, up to ×20,000; beyond that it is shown as its dot. The HUD shows the enlargement factor and says "not to scale". |
 | Cameras (superseded by the tracking row) | 1 Globe, 2 Satellite follow, 3 Conjunction inspection, 4 Manoeuvre comparison (hypothetical). Cinematic, free, network and the graphics selector were removed. Legacy camera names from older server cues map to these. |
 | Controls | Damping-free orbit controls in every mode. A trackpad two-finger swipe (wheel event with fractional or sideways delta) rotates; a pinch (ctrl+wheel) and a notched mouse wheel zoom. The globe auto-rotates after 4 s idle. |
-| Selection | Clicking a dot selects it and switches to follow. Payloads appear as the Blender VYOMA model and rocket bodies as the Blender rocket body, both at true size. Shift-click builds a 2–4 object inspection set. |
+| Selection | Clicking a dot selects it and switches to follow. Payloads appear as the Blender ORBIS model and rocket bodies as the Blender rocket body, both at true size. Shift-click builds a 2–4 object inspection set. |
 | Alignment | The camera, markers, model, orbit arc, nadir line and proximity lines all use one per-frame timestamp. The camera previously read last frame's position, which put it about 120 m behind at 60 fps and kilometres behind when frames were slow. Close-range lines are drawn relative to the satellite. A local ±10 min two-body arc with quadratic sampling replaces the coarse ring, whose chords sag up to about 1 km, while the camera is within 300 km. |
 | Debris | The live catalogue adds CelesTrak's `iridium-33-debris` and `cosmos-2251-debris` groups (real fragment clouds). The catalogue grows from 848 to 1,538 objects; rocket bodies and debris go from 128 to 818. |
 | Inspection | `LIVE_INSPECT` computes the pairwise SGP4 closest approach over 24 h for 2–4 objects. It uses a 30 s grid, and every local minimum that could hide a closer approach is refined with bounded Brent. Results show miss distance only: no covariance and no Pc. |

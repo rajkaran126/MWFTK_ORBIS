@@ -1,4 +1,4 @@
-"""Measure real synchronization latency against a running VYOMA server.
+"""Measure real synchronization latency against a running ORBIS server.
 
     python scripts/measure-sync.py [--host 127.0.0.1:8000] [--samples 100]
 
@@ -24,7 +24,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--host", default="127.0.0.1:8000")
 ap.add_argument("--samples", type=int, default=100)
 args = ap.parse_args()
-URL = f"ws://{args.host}/ws/mission/vyoma-default?role="
+URL = f"ws://{args.host}/ws/mission/orbis-default?role="
 
 
 def pct(xs, p):
@@ -64,7 +64,7 @@ async def main():
             cid = uuid.uuid4().hex
             clock_seen.clear()
             sent = time.time()
-            await gs.send(json.dumps({"type": kind, "command_id": cid, "session_id": "vyoma-default"}))
+            await gs.send(json.dumps({"type": kind, "command_id": cid, "session_id": "orbis-default"}))
             await asyncio.wait_for(clock_seen.wait(), 5)
             propagation.append((time.time() - sent) * 1000)
             while cid not in acks:

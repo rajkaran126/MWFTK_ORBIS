@@ -1,3 +1,6 @@
+import { WATCH_COLORS } from "../../rendering/LiveLayer";
+import { ContextPanel, ScenarioContext } from "./ContextPanel";
+import type { InspectPair } from "../../types/mission";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { LinkBadge, PairingGate } from "../../components/MissionLink";
@@ -16,8 +19,15 @@ const stored = (k: string, d: string) => (typeof localStorage !== "undefined" &&
  *  command it may send is SELECT_OBJECT. Clock control belongs to the ground station operator. */
 export function SpaceSimulator() {
   const mission = useMission();
+  const [chosen, setChosen] = useState<InspectPair | null>(null);
+  const catalogue = mission.session?.live;
+  const inspection = catalogue?.inspect;
+  // A pair focus is local to this viewport. Preserve the shared server order.
+  const displayed = chosen && mission.session && inspection?.pairs.includes(chosen)
+    ? {...mission,session:{...mission.session,live:{...catalogue!,inspect:{...inspection,
+        pairs:[chosen,...inspection.pairs.filter(p=>p!==chosen)]}}}} : mission;
   const send = useMissionCommand();
-  const [mode, setMode] = useState<CameraMode>(canonicalMode(stored("vyoma.cam", "global")));
+  const [mode, setMode] = useState<CameraMode>(canonicalMode(stored("orbis.cam", "global")));
   const q = "high"; // one graphics level (the selector was removed)
   const [bench] = useState(() => {
     const u = new URLSearchParams(location.search), sec = Number(u.get("bench"));
@@ -33,7 +43,7 @@ export function SpaceSimulator() {
   const rootRef = useRef<HTMLDivElement>(null);
   const [gl] = useState(webglAvailable);
 
-  useEffect(() => localStorage.setItem("vyoma.cam", mode), [mode]);
+  useEffect(() => { localStorage.setItem("orbis.cam", mode); }, [mode]);
   useEffect(() => {
     const id = setInterval(() => setPerf({ ...perfRef.current }), 1000);
     const key = (e: KeyboardEvent) => {
@@ -44,8 +54,8 @@ export function SpaceSimulator() {
     };
     const pick = (e: Event) => setMode(canonicalMode(String((e as CustomEvent).detail)));
     addEventListener("keydown", key);
-    addEventListener("vyoma:camera", pick);
-    return () => { clearInterval(id); removeEventListener("keydown", key); removeEventListener("vyoma:camera", pick); };
+    addEventListener("orbis:camera", pick);
+    return () => { clearInterval(id); removeEventListener("keydown", key); removeEventListener("orbis:camera", pick); };
   }, []);
   // Follow operator camera requests from the ground station (local changes remain possible afterwards).
   const camReq = mission.session?.camera_request?.command_id;
@@ -71,7 +81,7 @@ export function SpaceSimulator() {
       <PairingGate role="simulator" />
       {gl ? (
         <ErrorBoundary fallback={(e) => <div className="sim-fallback">3D rendering failed: {e.message}. Orbital state remains available on the Ground Station.</div>}>
-          <OrbitalScene mission={mission} mode={mode} quality={QUALITY[q]} overlays={overlays} perf={perfRef} onTextureStatus={onTex} onSkyStatus={onSky} />
+          <OrbitalScene mission={displayed} mode={mode} quality={QUALITY[q]} overlays={overlays} perf={perfRef} onTextureStatus={onTex} onSkyStatus={onSky} />
         </ErrorBoundary>
       ) : (
         <div className="sim-fallback">WebGL is not available in this browser, so the 3D orbital view cannot render. The mission state below is still live.</div>
@@ -116,7 +126,7 @@ export function SpaceSimulator() {
         <div className="hud-perf mono">{perf && perf.frames ? `${perf.fps.toFixed(0)} FPS · min ${perf.minFps.toFixed(0)} · p95 ${perf.p95FrameMs.toFixed(1)} ms` : "measuring FPS…"}</div>
       </aside>
 
-      {session?.operating_mode === "live_monitoring" ? <LiveHud /> : (
+      {session?.operating_mode === "live_monitoring" ? <><LiveHud /><ContextPanel viewed={mode==="conjunction"?displayed.session?.live?.inspect?.pairs[0]:undefined} inspectPair={pair=>{setTracking(false);setChosen(pair);setMode("conjunction");}} /></> : (
       <section className="hud hud-bl">
         <div className="hud-objs">
           {meta.map((m) => (
@@ -149,10 +159,10 @@ export function SpaceSimulator() {
           Sky: {sky === null ? "loading…" : sky ? "NASA SVS Deep Star Maps 2020 (Gaia DR2), true J2000 star positions" : "procedural starfield (star map not installed)"} ·
           Moon: low-precision ephemeris, true size and phase
         </div>
-        {(mode === "comparison" || mode === "execution") && <div className="hud-note">Candidate and executed manoeuvre trajectories arrive in Phase 06.</div>}
       </section>
       )}
 
+      {!live && <ScenarioContext />}
       <footer className="hud hud-br mono">
         Live UTC from the server · keys 1–3 switch camera · Esc stops tracking
       </footer>
@@ -190,14 +200,17 @@ function LiveHud() {
       <div className="mono small">{utc ? `${utc.toISOString().slice(0, 19).replace("T", " ")} UTC` : "waiting for live state…"} · catalogue {live?.catalogue_version ?? "—"} · {live?.objects ?? 0} objects</div>
       <div className="live-legend" aria-label="Marker legend">
         {Object.entries(live?.classes ?? {}).map(([k, n]) => (
-          <span key={k}><i style={{ background: live?.class_colors?.[k] ?? "#999" }} />{CLASS_NAMES[k] ?? k} {n}</span>))}
+          <span key={k}><i style={{ background: k === "debris" ? "#ff5365" : live?.class_colors?.[k] ?? "#999" }} />{CLASS_NAMES[k] ?? k} {n}</span>))}
       </div>
       <div className="small muted-hud">Each dot is one real object from the public CelesTrak catalogue at its SGP4-estimated position. Dots are symbols with a fixed on-screen size;
         the selected object is drawn as its model. Dots behind the Earth are hidden and cannot be picked.</div>
       {!e ? <div className="small">Click any dot to fly to it and track it · Shift-click 2–4 dots to inspect their conjunctions (camera 2).</div> : (
         <>
-          <TrackBar name={e.name} />
+          {e.class !== "debris" && <TrackBar name={e.name} />}
           <div><b>{e.name}</b> <span className="mono">NORAD {e.norad_id}</span> · {e.class}</div>
+          {e.debris_watch && <div className="small"><b style={{ color: WATCH_COLORS[e.debris_watch.tier] }}>DEBRIS WATCH {e.debris_watch.tier}</b>{" "}
+            {e.debris_watch.role === "debris" ? "debris fragment" : "threatened"} · with {e.debris_watch.partner} · TCA {e.debris_watch.tca.slice(0, 16).replace("T", " ")} UTC
+            {e.debris_watch.pc != null ? ` · Pc ${e.debris_watch.pc.toExponential(1)} (Space-Track)` : ""}</div>}
           {est && est.norad_id === e.norad_id ? (
             <div className="mono small">alt {est.altitude_km.toFixed(1)} km · {est.speed_km_s.toFixed(3)} km/s · lat {est.latitude_deg.toFixed(2)}° lon {est.longitude_deg.toFixed(2)}°</div>
           ) : <div className="small">estimate pending…</div>}
@@ -235,15 +248,15 @@ function TrackBar({ name }: { name: string }) {
   const [scale, setScale] = useState(1);
   useEffect(() => {
     const f = (e: Event) => setOn(Boolean((e as CustomEvent).detail));
-    addEventListener("vyoma:tracking", f);
-    const id = setInterval(() => setScale((window as any).__vyomaModelScale ?? 1), 300);
-    return () => { removeEventListener("vyoma:tracking", f); clearInterval(id); };
+    addEventListener("orbis:tracking", f);
+    const id = setInterval(() => setScale((window as any).__orbisModelScale ?? 1), 300);
+    return () => { removeEventListener("orbis:tracking", f); clearInterval(id); };
   }, []);
   return (
     <div className="hud-row small">
       {on ? <><span className="pill ok">TRACKING</span><span>{name}</span><button className="hud-btn" onClick={() => setTracking(false)}>Stop tracking (Esc)</button></>
-        : <button className="hud-btn" onClick={() => { window.dispatchEvent(new CustomEvent("vyoma:camera", { detail: "global" })); setTracking(true); }}>Track {name}</button>}
-      <span className="muted-hud">{scale >= 20000 ? "too far for the model: shown as its dot" : scale > 1.05 ? `model enlarged ×${scale < 100 ? scale.toFixed(1) : Math.round(scale).toLocaleString()} to stay visible — not to scale` : "model at true size"}</span>
+        : <button className="hud-btn" onClick={() => { window.dispatchEvent(new CustomEvent("orbis:camera", { detail: "global" })); setTracking(true); }}>Track {name}</button>}
+      <span className="muted-hud">{scale > 1.05 ? `model enlarged ×${scale < 100 ? scale.toFixed(1) : Math.round(scale).toLocaleString()} to stay visible — not to scale` : "model at true size"}</span>
     </div>
   );
 }

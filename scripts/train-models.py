@@ -1,4 +1,4 @@
-"""Train and evaluate VYOMA's CDM risk models.
+"""Train and evaluate ORBIS's CDM risk models.
 
     python scripts/train-models.py                # all horizons (6,5,4,3,2 days)
     python scripts/train-models.py --horizons 2   # mandatory 48 h horizon only

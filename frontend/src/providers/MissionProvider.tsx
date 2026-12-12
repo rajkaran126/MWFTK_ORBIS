@@ -1,10 +1,11 @@
+import { initialCatalogue } from "../simulation/groundPaths";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import type { DecisionState,
   ClientRole, CommandResult, CommandType, MissionState, ServerEvent, SessionSnapshot,
 } from "../types/mission";
 
-const DEFAULT_SESSION = "vyoma-default";
+const DEFAULT_SESSION = "orbis-default";
 const HEARTBEAT_MS = 2000;
 const STALE_MS = 2500; // no message for this long => state is stale
 const COMMAND_TIMEOUT_MS = 5000;
@@ -20,7 +21,7 @@ export function roleForPath(path: string): ClientRole {
 }
 
 /** Mission Link device token for this browser and role (issued by pairing; kept in localStorage). */
-export const deviceKey = (role: ClientRole) => `vyoma.device.${role}`;
+export const deviceKey = (role: ClientRole) => `orbis.device.${role}`;
 
 function wsUrl(role: ClientRole) {
   const proto = location.protocol === "https:" ? "wss" : "ws";
@@ -29,7 +30,7 @@ function wsUrl(role: ClientRole) {
 /** Device token sent as a WebSocket subprotocol (kept out of URLs and server access logs). */
 function wsProtocols(role: ClientRole): string[] {
   const dev = typeof localStorage !== "undefined" ? localStorage.getItem(deviceKey(role)) : null;
-  return dev && /^[0-9a-f-]{36}$/i.test(dev) ? ["vyoma", `device.${dev}`] : ["vyoma"];
+  return dev && /^[0-9a-f-]{36}$/i.test(dev) ? ["orbis", `device.${dev}`] : ["orbis"];
 }
 const LINK_TIMEOUT_MS = 6000; // Mission Link: no server traffic for 6 s => connection lost, reconnect
 
@@ -61,10 +62,21 @@ export function MissionProvider({ children }: { children: ReactNode }) {
     let hb: ReturnType<typeof setInterval> | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let disposed = false;
+    // Only this new simulator view starts empty. Do not reset another client's mission.
+    let selectedHere = role !== "simulator";
+    let inspectedHere = selectedHere;
+    const visibleCatalogue = (live: SessionSnapshot["live"]) => {
+      if (!live || role !== "simulator") return live;
+      const visible = selectedHere ? live : initialCatalogue(live);
+      return {...visible,inspect:inspectedHere ? live.inspect : null,whatif:inspectedHere ? live.whatif : null};
+    };
     let lastSeq = 0;
     let acked = -1; // last session revision acknowledged to the server (Mission Link)
+    let lastRttMs: number | null = null;
+    let lastClockOffsetMs: number | null = null;
 
     const applySnapshot = (snap: SessionSnapshot, msg: ServerEvent) => {
+      snap = {...snap,live:visibleCatalogue(snap.live)};
       genRef.current = snap.generation;
       lastSeq = msg.seq ?? lastSeq;
       setState((s) => ({
@@ -83,9 +95,26 @@ export function MissionProvider({ children }: { children: ReactNode }) {
       ws.onopen = () => {
         attempt.current = 0;
         setState((s) => ({ ...s, connection: "open" }));
-        hb = setInterval(() => ws.readyState === 1 && ws.send(JSON.stringify({ type: "HEARTBEAT", client_ts: performance.now() })), HEARTBEAT_MS);
+        hb = setInterval(beat, HEARTBEAT_MS);
+      };
+      let lastBeat = performance.now();
+      const beat = () => {
+        if (ws.readyState !== 1) return;
+        lastBeat = performance.now();
+        ws.send(JSON.stringify({
+          type: "HEARTBEAT",
+          client_ts: lastBeat,
+          client_epoch_ms: Date.now(),
+          rtt_ms: lastRttMs,
+          clock_offset_ms: lastClockOffsetMs,
+          applied_revision: acked >= 0 ? acked : undefined,
+          generation: genRef.current ?? undefined,
+        }));
       };
       ws.onmessage = (e) => {
+        // Chrome delays timers in hidden tabs (a second tab in the same window), which starved the interval heartbeat
+        // and dropped the link every ~20 s; incoming messages are still handled promptly, so answer them when overdue.
+        if (performance.now() - lastBeat > HEARTBEAT_MS) beat();
         const msg = JSON.parse(e.data) as ServerEvent;
         if (msg.type === "LINK_REFUSED") {
           setState((s) => ({ ...s, linkRefused: msg.payload as { reason: string; code: number } }));
@@ -94,7 +123,8 @@ export function MissionProvider({ children }: { children: ReactNode }) {
         // acknowledge each new session revision once it has been received (applied below, synchronously)
         if (typeof msg.revision === "number" && msg.revision > acked && ws.readyState === 1) {
           acked = msg.revision;
-          queueMicrotask(() => ws.readyState === 1 && ws.send(JSON.stringify({ type: "ACK", revision: acked })));
+          const gen = msg.generation ?? genRef.current ?? undefined;
+          queueMicrotask(() => ws.readyState === 1 && ws.send(JSON.stringify({ type: "ACK", revision: acked, generation: gen })));
         }
         if (msg.type === "SESSION_SNAPSHOT" || msg.type === "SCENARIO_CHANGED" || msg.type === "SIMULATION_RESET" || msg.type === "MANOEUVRE_EXECUTED") {
           if (msg.type === "SESSION_SNAPSHOT") setState((s) => ({ ...s, live: null, linkRefused: null, link: (msg.payload as { link?: MissionState["link"] }).link ?? s.link }));
@@ -110,6 +140,11 @@ export function MissionProvider({ children }: { children: ReactNode }) {
           ws.send(JSON.stringify({ type: "REQUEST_SNAPSHOT" })); // we missed a timeline change: resync
           return;
         }
+        if (msg.type === "LIVE_SELECTED") selectedHere = true;
+        if (msg.type === "LIVE_INSPECT") inspectedHere = true;
+        if (msg.type === "MODE_CHANGED" && role === "simulator") selectedHere = inspectedHere = false;
+        const incomingLive = msg.type === "MODE_CHANGED" ? visibleCatalogue(msg.payload.live)
+          : msg.type === "LIVE_CATALOGUE" ? visibleCatalogue(msg.payload) : undefined;
         if (msg.type === "COMMAND_ACK" || msg.type === "COMMAND_REJECTED") {
           const p = msg.payload as { command_id: string; reason?: string; duplicate?: boolean };
           const entry = pending.current.get(p.command_id);
@@ -137,9 +172,9 @@ export function MissionProvider({ children }: { children: ReactNode }) {
               return s.session ? { ...next, session: { ...s.session, ...(msg.payload as DecisionState), revision: msg.revision ?? s.session.revision } } : next;
             case "MODE_CHANGED":
               return s.session ? { ...next, clock: msg.payload.clock ?? s.clock, live: msg.payload.operating_mode === "simulation" ? null : s.live,
-                session: { ...s.session, operating_mode: msg.payload.operating_mode, live: msg.payload.live } } : next;
+                session: { ...s.session, operating_mode: msg.payload.operating_mode, live: incomingLive } } : next;
             case "LIVE_CATALOGUE":
-              return s.session ? { ...next, session: { ...s.session, live: msg.payload } } : next;
+              return s.session ? { ...next, session: { ...s.session, live: incomingLive } } : next;
             case "LIVE_SELECTED":
               return s.session ? { ...next, session: { ...s.session, live: { ...(s.session.live ?? { available: true }), ...msg.payload } } } : next;
             case "LIVE_STATE":
@@ -156,9 +191,17 @@ export function MissionProvider({ children }: { children: ReactNode }) {
               return s.session ? { ...next, presentationAt: performance.now(), session: { ...s.session, presentation: msg.payload.presentation } } : next;
             case "CAMERA_REQUESTED":
               return s.session ? { ...next, session: { ...s.session, camera_request: msg.payload } } : next;
-            case "HEARTBEAT":
-              return typeof msg.payload.client_ts === "number"
-                ? { ...next, latencyMs: (performance.now() - msg.payload.client_ts) / 2 } : next;
+            case "HEARTBEAT": {
+              if (typeof msg.payload.client_ts !== "number") return next;
+              const rtt = Math.max(0, performance.now() - msg.payload.client_ts);
+              lastRttMs = Math.round(rtt * 100) / 100;
+              if (typeof msg.payload.server_ts_ms === "number" && typeof msg.payload.client_epoch_ms === "number") {
+                // NTP-inspired midpoint estimate (affected by network asymmetry)
+                const midpoint = msg.payload.client_epoch_ms + rtt / 2;
+                lastClockOffsetMs = Math.round((msg.payload.server_ts_ms - midpoint) * 100) / 100;
+              }
+              return { ...next, latencyMs: rtt / 2, clockOffsetMs: lastClockOffsetMs };
+            }
             case "STATE_UPDATE":
               return {
                 ...next, clock: msg.payload.clock ?? s.clock, objects: msg.payload.objects ?? s.objects, secondary: msg.payload.secondary_objects ?? s.secondary,
@@ -183,6 +226,12 @@ export function MissionProvider({ children }: { children: ReactNode }) {
         clearInterval(hb);
         failPending("connection lost");
         if (disposed) return;
+        if (ev.code === 4000) {
+          // a newer connection of this role from this browser (another tab or window) took over: stop here instead of
+          // reconnecting, or the two tabs would keep replacing each other
+          setState((s) => ({ ...s, connection: "closed", stale: true, linkRefused: { reason: "This role is now open in another tab or window on this computer", code: 4000 } }));
+          return;
+        }
         // not paired / refused: retry slowly (pairing reloads the page); otherwise exponential backoff
         const refused = ev.code === 4401 || ev.code === 4403 || ev.code === 4409;
         const delay = refused ? 5000 : Math.min(10000, 500 * 2 ** attempt.current++);
@@ -190,7 +239,8 @@ export function MissionProvider({ children }: { children: ReactNode }) {
         retry = setTimeout(connect, delay);
       };
     };
-    connect();
+    // first connect on the next tick: React's development double-mount then never opens a throw-away connection
+    retry = setTimeout(connect, 0);
 
     // Stale-state watchdog: genuine indicator, also disables consequential controls.
     const watchdog = setInterval(() => {

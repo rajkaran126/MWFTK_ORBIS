@@ -59,7 +59,7 @@ export const STATES: Record<FeatureKey, FeatureState> = {
 };
 
 export const FEATURES: FeatureKey[] = ["mars", "earth"];
-export const INTRO_KEY = "vyoma.introSeen";
+export const INTRO_KEY = "orbis.introSeen";
 
 export interface ExperienceOptions {
   playIntro: boolean;
@@ -92,7 +92,7 @@ export function mountExperience(root: HTMLElement, o: ExperienceOptions): Experi
   const list = $<HTMLElement>(".planet-list");
   const title = $<HTMLElement>("#planet-title");
   const facts = $<HTMLElement>("#facts");
-    const cta = $<HTMLButtonElement>("#enter-cta");
+  const cta = $<HTMLButtonElement>("#enter-cta");
   const nextName = $<HTMLElement>("#next-name");
   const nextNumber = $<HTMLElement>("#next-number");
   const cursor = $<HTMLElement>(".custom-cursor");
@@ -208,7 +208,7 @@ export function mountExperience(root: HTMLElement, o: ExperienceOptions): Experi
   }
   /** True when real footage is visible behind the chrome (otherwise we paint a fallback). */
   function backgroundVisible() {
-    if (current === "mars" && o.playIntro && hasFrame(preloaderVideo)) return true;
+    if (current === "mars" && o.playIntro && !preloader.hidden && hasFrame(preloaderVideo)) return true;
     const bg = root.querySelector<HTMLVideoElement>(`#${STATES[current].background}`);
     return !!bg && hasFrame(bg);
   }
@@ -307,7 +307,17 @@ export function mountExperience(root: HTMLElement, o: ExperienceOptions): Experi
     );
     if (!firstRender) retrigger(list, "is-switching");
     firstRender = false;
-    bgVideos.forEach((v) => v.classList.toggle("is-visible", v.id === s.background));
+    if (current !== "mars") preloader.hidden = true;
+    bgVideos.forEach((v) => {
+      const active = v.id === s.background;
+      v.classList.toggle("is-visible", active);
+      if (active) {
+        v.loop = true;
+        void safePlay(v);
+      } else {
+        v.pause();
+      }
+    });
     if (portalVideo.getAttribute("src") !== s.portal) {
       setSrc(portalVideo, s.portal);
       void safePlay(portalVideo);
@@ -340,7 +350,8 @@ export function mountExperience(root: HTMLElement, o: ExperienceOptions): Experi
     value.textContent = "100";
     count.classList.add("is-leaving");
     logo.classList.add("is-docked");
-    preloader.classList.add("is-background");
+    if (hasFrame(preloaderVideo)) preloader.classList.add("is-background");
+    else preloader.hidden = true;
     skipBtn.hidden = true;
     body.classList.add("preload-complete");
     sessionStorage.setItem(INTRO_KEY, "1");
@@ -481,9 +492,8 @@ export function mountExperience(root: HTMLElement, o: ExperienceOptions): Experi
   }
 
   // ---- boot (spec order) -----------------------------------------------------------------------
-  body.classList.add("vyoma-home");
+  body.classList.add("orbis-home");
   bgVideos.forEach((v) => {
-    v.pause();
     v.currentTime = 0;
   });
   resizeCanvas();
@@ -502,7 +512,7 @@ export function mountExperience(root: HTMLElement, o: ExperienceOptions): Experi
       cancelAnimationFrame(countRaf);
       timers.forEach(clearTimeout);
       cleanups.forEach((f) => f());
-      body.classList.remove("vyoma-home", "preload-complete", "intro-ready");
+      body.classList.remove("orbis-home", "preload-complete", "intro-ready");
       root.classList.remove("is-loading", "is-transitioning", "is-committing", "is-entering", "mask-revealing", "content-revealing", "no-intro");
       logo.classList.remove("is-docked", "is-settled");
       count.classList.remove("is-leaving");

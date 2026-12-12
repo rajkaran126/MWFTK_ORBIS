@@ -103,6 +103,7 @@ class MissionSession:
     predictions: list = field(default_factory=list)  # summaries of genuine model predictions (most recent 20)
     _event_seq: int = 0
     _unsent: list = field(default_factory=list)
+    _persist: list = field(default_factory=list)  # log entries not yet saved to Supabase
     selected_conjunction: str | None = None
     schedule: list[ScheduledAction] = field(default_factory=list)
     events: list[dict] = field(default_factory=list)
@@ -291,6 +292,8 @@ class MissionSession:
         self.events.append(e)
         del self.events[:-2000]
         self._unsent.append(e)
+        self._persist.append(e)
+        del self._persist[:-2000]
         return e
 
     def drain_events(self) -> list[dict]:
@@ -453,8 +456,8 @@ class MissionSession:
             st = get_settings()
             self.live_selected, self.live_track = nid, m.track(nid)
             self.live_extra = {"ground_track": ground_track(m, nid),
-                               "passes": {**passes(m, nid, st.vyoma_ground_station_lat, st.vyoma_ground_station_lon),
-                                          "observer_name": st.vyoma_ground_station_name}}
+                               "passes": {**passes(m, nid, st.orbis_ground_station_lat, st.orbis_ground_station_lon),
+                                          "observer_name": st.orbis_ground_station_name}}
             if self.live_screening and self.live_screening.get("selected") != nid:
                 self.live_screening = None
         self.revision += 1
@@ -653,7 +656,7 @@ class MissionSession:
             return [("MANOEUVRE_REJECTED", self.decision_state())]
 
         # APPROVE_MANOEUVRE — every check from master prompt 11.7
-        token = get_settings().vyoma_operator_token
+        token = get_settings().orbis_operator_token
         pres = self.presentation
         # In a presentation the operator authenticated with the token at START; the judge's press is the approval
         # for exactly the presented candidate of exactly this run, in the AWAITING_APPROVAL stage.

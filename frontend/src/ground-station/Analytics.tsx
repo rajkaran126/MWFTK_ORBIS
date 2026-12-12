@@ -8,8 +8,8 @@ import { useMission } from "../providers/MissionProvider";
 import { useReadiness } from "../hooks/useReadiness";
 
 type Split = { regression: Record<string, number>; classification: any; reliability: { mean_predicted: number; observed_rate: number; count: number }[] };
-interface Card { horizon_days: number; selected_model: string; coverage: any; excluded_no_eligible_cdm: number; results: Record<string, { val: Split; test: Split; calibration: any }> }
-const NAMES: Record<string, string> = { B0: "B0 latest CDM", B1: "B1 XGBoost", B2: "B2 GRU", H: "H hybrid" };
+interface Card { horizon_days: number; selected_model: string; regression_model?: string; coverage: any; excluded_no_eligible_cdm: number; results: Record<string, { val: Split; test: Split; calibration: any }> }
+const NAMES: Record<string, string> = { B0: "B0 latest CDM", B1: "B1 XGBoost", B2: "B2 GRU", H: "H hybrid", B3: "B3 LSTM", RF: "RF random forest", LR: "LR logistic" };
 const COLORS: Record<string, string> = { B0: "#9aa3b5", B1: "#3977c8", B2: "#00a888", H: "#7952cc" };
 const f = (x: number | undefined, d = 3) => (x === undefined || x === null || Number.isNaN(x) ? "n/a" : x.toFixed(d));
 
@@ -59,12 +59,12 @@ export function Analytics() {
         {err && <p className="warn-text">{err}</p>}
         {card && (
           <>
-            <p className="muted small">Held-out test events: {card.coverage.test.events_eligible} ({card.results.B0.test.classification.positives} dangerous). Excluded for having no CDM ≥ {card.horizon_days} d before TCA: {card.excluded_no_eligible_cdm}. Model selected on <b>validation</b> PR-AUC: <b>{NAMES[card.selected_model]}</b>. Regression in log10 risk with values clipped at −6.001.</p>
+            <p className="muted small">Held-out test events: {card.coverage.test.events_eligible} ({card.results.B0.test.classification.positives} dangerous). Excluded for having no CDM ≥ {card.horizon_days} d before TCA: {card.excluded_no_eligible_cdm}. Deployed: alarm <b>{NAMES[card.selected_model]}</b>, risk value <b>{NAMES[card.regression_model ?? card.selected_model]}</b>. Regression in log10 risk with values clipped at −6.001.</p>
             <table className="log-table">
               <thead><tr><th>Model</th><th>MAE</th><th>RMSE</th><th>MAE dangerous</th><th>PR-AUC [95% CI]</th><th>val PR-AUC</th><th>Precision</th><th>Recall</th><th>F2</th><th>Missed dangerous</th><th>FP proxy</th><th>Brier</th></tr></thead>
               <tbody>{Object.entries(card.results).map(([n, r]) => { const c = r.test.classification, g = r.test.regression; return (
-                <tr key={n} className={n === card.selected_model ? "sel" : ""}>
-                  <td><b>{NAMES[n]}</b></td><td className="mono">{f(g.mae)}</td><td className="mono">{f(g.rmse)}</td><td className="mono">{f(g.mae_high_risk)}</td>
+                <tr key={n} className={n === card.selected_model || n === card.regression_model ? "sel" : ""}>
+                  <td><b>{NAMES[n]}</b></td><td className="mono">{f(g?.mae)}</td><td className="mono">{f(g?.rmse)}</td><td className="mono">{f(g?.mae_high_risk)}</td>
                   <td className="mono">{f(c.pr_auc)} [{f(c.pr_auc_ci95?.[0])}, {f(c.pr_auc_ci95?.[1])}]</td><td className="mono">{f(r.val.classification.pr_auc)}</td>
                   <td className="mono">{f(c.precision)}</td><td className="mono">{f(c.recall)}</td><td className="mono">{f(c.f2)}</td>
                   <td className="mono">{c.missed_dangerous_events} / {c.positives}</td><td className="mono">{c.false_positive_recommendation_proxy}</td><td className="mono">{f(c.brier, 4)}</td>

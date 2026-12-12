@@ -2,7 +2,7 @@
 
 ## God's Eye View — MIT License
 
-VYOMA adapts selected source code from **God's Eye View** (https://github.com/bilawalsidhu/gods-eye-view),
+ORBIS adapts selected source code from **God's Eye View** (https://github.com/bilawalsidhu/gods-eye-view),
 inspected at commit `c4c9ecc3c5ad6a9338bcd416d03473fb12fa6e11` (2026-12-11). Adapted files carry a header naming
 the upstream file. See docs/GODS_EYE_VIEW_INTEGRATION.md for the full list.
 
@@ -31,14 +31,14 @@ SOFTWARE.
 ```
 
 The MIT licence covers that project's source code only. No upstream data, models, branding or assets were copied
-(the upstream ISS glTF model was **not** used; VYOMA's ISS model is procedural and original).
+(the upstream ISS glTF model was **not** used; ORBIS's ISS model is procedural and original).
 
 ## Data sources used at runtime (not MIT; their own terms)
 
-| Source | Use in VYOMA | Terms |
+| Source | Use in ORBIS | Terms |
 |---|---|---|
 | CelesTrak (celestrak.org), Dr. T.S. Kelso | GP element sets (OMM JSON) and SATCAT records | US-government-origin data, no licence; citation requested. Cached per CelesTrak's guidance (no re-fetch under 2 h) |
-| NASA ISSLive via Lightstreamer | ISS joint angles | No published terms of use, so **off by default** (`VYOMA_ISS_TELEMETRY_ENABLED=1` to opt in) |
+| NASA ISSLive via Lightstreamer | ISS joint angles | No published terms of use, so **off by default** (`ORBIS_ISS_TELEMETRY_ENABLED=1` to opt in) |
 | ESA Kelvins Collision Avoidance Challenge | Historical CDM training data | See data/metadata/kelvins_cac_train.md |
 | NASA SVS / Blue Marble / LRO | Earth, star map and Moon textures | See frontend/public/assets/*/CREDITS.md |
 

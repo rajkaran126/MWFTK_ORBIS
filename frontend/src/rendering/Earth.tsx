@@ -48,7 +48,7 @@ void main(){
   proc = mix(proc, vec3(0.9), ice);
   vec3 dayCol = hasDay > 0.5 ? texture2D(dayMap, vUv).rgb : proc;
   float ocean = hasDay > 0.5 ? smoothstep(0.02, 0.0, dayCol.g - dayCol.b * 0.75) : (1.0 - land) * (1.0 - ice);
-  vec3 col = dayCol * (0.035 + 1.15 * max(l, 0.0));
+  vec3 col = dayCol * (0.13 + 1.35 * sqrt(max(l, 0.0)));
   vec3 hv = normalize(s + v);
   float shin = hasDay > 0.5 ? 260.0 : 70.0;
   col += vec3(1.0, 0.94, 0.82) * pow(max(dot(n, hv), 0.0), shin) * ocean * day * (hasDay > 0.5 ? 0.28 : 0.55);
@@ -96,9 +96,9 @@ ${NOISE}
 void main(){
   #include <logdepthbuf_fragment>
   vec3 p = normalize(vLocal);
-  float c = hasClouds > 0.5 ? texture2D(cloudMap, vUv).r : smoothstep(0.55, 0.78, fbm(p * 4.5 + vec3(t * 0.004, 0.0, 0.0)));
+  float c = hasClouds > 0.5 ? texture2D(cloudMap, vUv).r : smoothstep(0.55, 0.78, fbm(p * 18.0 + vec3(t * 0.004, 0.0, 0.0)));
   float l = max(dot(normalize(vN), normalize(sunDir)), 0.0);
-  gl_FragColor = vec4(vec3(0.95) * (0.05 + l), c * 0.85 * smoothstep(-0.2, 0.15, dot(normalize(vN), normalize(sunDir)) + 0.2));
+  gl_FragColor = vec4(vec3(0.95) * (0.05 + l), c * (hasClouds > 0.5 ? 0.38 : 0.12) * smoothstep(-0.2, 0.15, dot(normalize(vN), normalize(sunDir)) + 0.2));
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;

@@ -3,12 +3,12 @@ services:
   db:
     image: postgres:16
     environment:
-      POSTGRES_USER: vyoma
-      POSTGRES_PASSWORD: vyoma
-      POSTGRES_DB: vyoma
+      POSTGRES_USER: orbis
+      POSTGRES_PASSWORD: orbis
+      POSTGRES_DB: orbis
     ports: ["127.0.0.1:5432:5432"]
     volumes:
       - ./supabase/migrations:/docker-entrypoint-initdb.d:ro
-      - vyoma-db:/var/lib/postgresql/data
+      - orbis-db:/var/lib/postgresql/data
 volumes:
-  vyoma-db:
+  orbis-db:

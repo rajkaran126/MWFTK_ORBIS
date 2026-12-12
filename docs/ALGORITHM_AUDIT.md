@@ -1,4 +1,4 @@
-# VYOMA algorithm audit (continuation brief §6, §8)
+# ORBIS algorithm audit (continuation brief §6, §8)
 
 The status vocabulary and the before/after table are in [ALGORITHM_IMPLEMENTATION_MATRIX.md](ALGORITHM_IMPLEMENTATION_MATRIX.md). This file gives, for each algorithm that is actually used, its purpose, mathematics, integration path, evidence (tests) and measured performance.
 
@@ -9,12 +9,12 @@ All measurements were taken on the development PC (Intel, 16 logical CPUs) on 20
 | Algorithm | Mathematics / purpose | File · function | Integration path | Evidence | Measured |
 |---|---|---|---|---|---|
 | Horizon gate | keep CDM rows with time_to_tca ≥ H (H ∈ {6,5,4,3,2} d) | `preprocessing/cdm.py gate` | training, inference, batch | `test_gate_keeps_only_cdms_available_at_horizon`, `test_future_cdms_cannot_change_features` | — |
-| Event-disjoint stratified split | 70/15/15 by event, seed 2026 | `split_events` | all models | `test_event_level_split_is_disjoint_and_stratified` | 9,463 reliable events |
+| Event-disjoint chronological split | 70/15/15 by recovered TCA date (space-weather matching, `preprocessing/dating.py`) | `split_events(ev, dates)` | all models | `test_chronological_split_keeps_time_order`, `test_dating_recovers_a_known_date` | 9,156 dated reliable events |
 | B0 persistence | ŷ = latest eligible log10 risk | `pipeline.run_horizon` | engine, analysis | `test_final_cdm_is_not_an_input` | 48 h test PR-AUC 0.249 |
-| XGBoost reg / cls (B1) | gradient-boosted trees; squared error / logistic; `scale_pos_weight` = neg/pos; early stopping on validation | `machine_learning/xgb.py` | engine (TreeSHAP), hybrid | artifacts test | 48 h PR-AUC 0.330 |
-| GRU (B2) / LSTM (B3) | packed variable-length RNN, last hidden state h_T → linear heads; loss MSE + weighted BCE; Adam, clip 1.0, early stopping (patience 8) | `deep_learning/gru.py CdmGRU, CdmLSTM, train_gru` | engine, X-ray (integrated gradients) | artifacts test | 48 h PR-AUC GRU 0.244, LSTM 0.215 |
+| XGBoost reg / cls (B1) | gradient-boosted trees; squared error / logistic; `scale_pos_weight` = neg/pos; early stopping on the latest training events (by date) | `machine_learning/xgb.py` | engine (TreeSHAP), hybrid | artifacts test | 48 h PR-AUC 0.330 |
+| GRU (B2) / LSTM (B3) | packed variable-length RNN, last hidden state h_T → linear heads; loss MSE + weighted BCE; Adam, clip 1.0, early stopping (patience 8) on the latest training events | `deep_learning/gru.py CdmGRU, CdmLSTM, train_gru` | engine, X-ray (integrated gradients) | artifacts test | 48 h PR-AUC GRU 0.244, LSTM 0.215 |
 | Hybrid H | h_T from 5-fold out-of-fold GRUs ⊕ 36 engineered features → XGBoost | `pipeline` (cross-fit) | engine, ablation D | leakage tests | 48 h recall 0.73 at validation F2 threshold |
-| Random forest / logistic regression | bagged trees (balanced subsample) / L2 logistic (balanced), median imputation fitted on training only | `machine_learning/classic.py` | engine, comparison | artifacts test | 48 h RF PR-AUC **0.441** (selected) |
+| Random forest / logistic regression | bagged trees (balanced subsample) / L2 logistic (balanced), median imputation fitted on training only | `machine_learning/classic.py` | engine, comparison | artifacts test | 48 h test PR-AUC RF 0.161 / LR 0.118; RF is the 48 h risk-value model (lowest cross-validated MAE) |
 | Calibration | isotonic vs Platt chosen by validation Brier | `calibration/calibrate.py` | every model | `test_calibrators_are_monotone_bounded_probabilities` | ECE ≤ 0.011 on test, all models and horizons |
 | F2 threshold | maximise F2 on validation | `f2_threshold` | flags, baseline policy | — | — |
 | TreeSHAP | exact Shapley values for trees (`pred_contribs`) | `xgb.contributions` | engine `explanation` (labelled when not the selected model) | artifacts test | < 5 ms |

@@ -129,6 +129,33 @@ function PredictionHistory() {
   );
 }
 
+const OUTCOME_CHIP: Record<string, string> = { NO_MANOEUVRE: "pass", HUMAN_REVIEW: "warn", MANOEUVRE_ASSESSMENT: "fail" };
+
+/** Phase 06 state at a glance: latest decision, manoeuvre candidates and simulated executions (this scenario run). */
+function DecisionStatus() {
+  const { session } = useMission();
+  const decisions = session?.decisions ?? [], cands = session?.candidates ?? [], done = session?.manoeuvres ?? [];
+  const last = decisions.length ? decisions[decisions.length - 1] : null;
+  const count = (st: string) => cands.filter((c) => c.status === st).length;
+  return (
+    <section className="gs-panel">
+      <header className="panel-head"><h2>Decision status</h2><Link to="/ground-station/decision" className="btn">Open Decision Center</Link></header>
+      {!session ? <p className="muted">Waiting for the mission server (pair this laptop to see the live state).</p> : !last ? (
+        <p className="muted">No decision yet in this scenario run. Open the Decision Center to assess the conjunction; candidates and operator authorisations then appear here.</p>
+      ) : (<>
+        <p><span className={`chip chip-${OUTCOME_CHIP[last.outcome] ?? "info"}`}>{last.outcome.replace(/_/g, " ")}</span>{" "}
+          <span className="muted small">at sim {formatSimTime(last.sim_time)} · {decisions.length} decision{decisions.length === 1 ? "" : "s"} this run · recommendation only, never executed automatically</span></p>
+        {last.reasons?.length ? <ul className="small">{last.reasons.slice(0, 3).map((r, i) => <li key={i}><b>{r.check}</b>: {r.detail}</li>)}</ul> : null}
+        <table className="kv-table"><tbody>
+          <tr><th>Candidates</th><td className="mono">{cands.length} generated · {count("validated")} validated · {count("approved")} approved · {count("rejected")} rejected</td></tr>
+          <tr><th>Simulated executions</th><td className="mono">{done.length}{done.length ? ` · miss ${done[done.length - 1].miss_before_km.toFixed(3)} → ${done[done.length - 1].miss_after_km.toFixed(3)} km` : ""}</td></tr>
+          <tr><th>Δv used</th><td className="mono">{(session.dv_used_m_s ?? 0).toFixed(3)} m/s</td></tr>
+        </tbody></table>
+      </>)}
+    </section>
+  );
+}
+
 export function MissionOverview() {
   const { session, objects, clock } = useMission();
   const ready = useReadiness();
@@ -158,8 +185,7 @@ export function MissionOverview() {
           {conj && clock ? <RangeChart conj={conj} simTime={clock.sim_time} /> : <p className="muted">No conjunction in this scenario.</p>}
         </section>
         <PredictionHistory />
-        <EmptyState title="Decision status" phase="Phase 06"
-          body="Manoeuvre assessment / no manoeuvre / human review outcomes, candidate validations and operator authorisations will appear here." />
+        <DecisionStatus />
         <EventFeed />
       </div>
     </div>

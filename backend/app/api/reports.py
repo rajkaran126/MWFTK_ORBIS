@@ -13,7 +13,7 @@ router = APIRouter(prefix="/api/reports", tags=["reports"])
 async def session_report(request: Request, format: str = "md", x_device_token: str | None = Header(default=None)):
     link = request.app.state.link
     if link.required:
-        dev = link.devices.get(x_device_token or "")
+        dev = link.device(x_device_token)
         if dev is None or dev.role != "ground_station":
             raise HTTPException(403, "reports are available to the paired Ground Station only")
     if format not in ("md", "json"):
@@ -27,6 +27,6 @@ async def session_report(request: Request, format: str = "md", x_device_token: s
     s.log("REPORT_EXPORTED", f"Session report exported ({format})")
     if format == "json":
         return Response(to_json(d, gen), media_type="application/json",
-                        headers={"Content-Disposition": f'attachment; filename="vyoma-report-{stamp}.json"'})
+                        headers={"Content-Disposition": f'attachment; filename="orbis-report-{stamp}.json"'})
     return Response(to_markdown(d, gen), media_type="text/markdown; charset=utf-8",
-                    headers={"Content-Disposition": f'attachment; filename="vyoma-report-{stamp}.md"'})
+                    headers={"Content-Disposition": f'attachment; filename="orbis-report-{stamp}.md"'})

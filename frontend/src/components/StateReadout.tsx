@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useMission } from "../providers/MissionProvider";
 import type { Vec3 } from "../types/mission";
 import { formatSimTime, simUtc } from "../utils/format";
@@ -64,21 +65,24 @@ export function StateReadout({ compact = false }: { compact?: boolean }) {
 export function EventFeed() {
   const { session } = useMission();
   const events = session?.events ?? [];
+  const restored = events.filter((e) => e.restored).length;
   return (
     <section className="gs-panel" aria-label="Recent events">
-      <h2>Recent events</h2>
-      {events.length === 0 ? <p className="muted">No events recorded yet.</p> : (
+      <header className="panel-head"><h2>Recent events</h2><Link to="/ground-station/logs" className="btn">Open event log</Link></header>
+      {!session ? <p className="muted">Waiting for the mission server (pair this laptop to see the live log).</p>
+        : events.length === 0 ? <p className="muted">No events recorded yet.</p> : (<>
+        {restored > 0 && <p className="muted small">{restored} earlier event{restored === 1 ? "" : "s"} reloaded from Supabase (marked ↺).</p>}
         <ol className="events">
           {[...events].reverse().slice(0, 12).map((e, i) => (
-            <li key={`${e.wall_time}-${i}`}>
-              <span className="mono muted">{new Date(e.wall_time * 1000).toLocaleTimeString()}</span>
+            <li key={`${e.event_id ?? e.wall_time}-${i}`} className={e.restored ? "restored" : undefined}>
+              <span className="mono muted">{e.restored ? "↺ " : ""}{new Date(e.wall_time * 1000).toLocaleTimeString()}</span>
               <span className="mono">{formatSimTime(e.sim_time)}</span>
               <b>{e.kind}</b>
               <span>{e.message}</span>
             </li>
           ))}
         </ol>
-      )}
+      </>)}
     </section>
   );
 }
