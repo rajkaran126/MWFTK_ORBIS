@@ -1,0 +1,29 @@
+.lluvia-fab { position: fixed; right: 18px; bottom: 18px; z-index: 900; padding: 10px 16px; border-radius: 999px; border: 1px solid #3b82f6;
+  background: linear-gradient(135deg, #1d4ed8, #0e7490); color: #fff; font: 700 13px/1 system-ui, sans-serif; letter-spacing: .12em; cursor: pointer;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .4); }
+.lluvia-fab.on { background: #0f1626; }
+.lluvia { position: fixed; right: 18px; bottom: 66px; z-index: 900; width: min(420px, 94vw); height: min(560px, 75vh); display: flex; flex-direction: column;
+  border-radius: 14px; background: #0c1322; border: 1px solid #26324a; color: #e6ecf7; font: 13px/1.45 system-ui, sans-serif; box-shadow: 0 12px 40px rgba(0, 0, 0, .5); }
+.lluvia header { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid #1e293b; }
+.lluvia header b { letter-spacing: .14em; }
+.lluvia header button { margin-left: auto; background: none; border: 0; color: #94a3b8; font-size: 20px; cursor: pointer; }
+.lluvia-state { font-size: 11px; padding: 2px 8px; border-radius: 999px; }
+.lluvia-state.ok { background: rgba(74, 222, 128, .16); color: #86efac; }
+.lluvia-state.off { background: rgba(248, 113, 113, .16); color: #fca5a5; }
+.lluvia-log { flex: 1; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.lluvia-msg { max-width: 88%; padding: 8px 10px; border-radius: 10px; white-space: pre-wrap; }
+.lluvia-msg.user { align-self: flex-end; background: #1d4ed8; }
+.lluvia-msg.model { align-self: flex-start; background: #162033; }
+.lluvia-msg.err { background: rgba(248, 113, 113, .15); color: #fecaca; }
+.lluvia-msg.muted { color: #94a3b8; }
+.lluvia-trace { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
+.lluvia-trace span { font: 11px ui-monospace, monospace; padding: 1px 6px; border-radius: 6px; background: rgba(148, 163, 184, .14); color: #cbd5e1; }
+.lluvia-trace span.bad { color: #fca5a5; }
+.lluvia-sugg { display: flex; flex-direction: column; gap: 6px; }
+.lluvia-sugg button { text-align: left; padding: 7px 10px; border-radius: 8px; border: 1px solid #26324a; background: #111a2c; color: #cbd5e1; cursor: pointer; }
+.lluvia-note { color: #fca5a5; }
+.lluvia form { display: flex; gap: 6px; padding: 10px 12px; border-top: 1px solid #1e293b; }
+.lluvia form input { flex: 1; padding: 8px 10px; border-radius: 8px; border: 1px solid #33415e; background: #0a0f1a; color: inherit; }
+.lluvia form button { padding: 8px 14px; border-radius: 8px; border: 1px solid #3b82f6; background: #1d4ed8; color: #fff; cursor: pointer; }
+.lluvia form button:disabled, .lluvia form input:disabled { opacity: .5; }
+.lluvia-foot { margin: 0; padding: 0 12px 10px; font-size: 11px; color: #7c89a3; }

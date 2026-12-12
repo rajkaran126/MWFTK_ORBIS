@@ -43,6 +43,37 @@ async def agent_tools():
     return {"agent": AGENT_NAME, "tools": DECLARATIONS, "gemini_function_declarations": gemini_function_declarations()}
 
 
+@router.get("/agent/status")
+async def agent_status(request: Request):
+    return request.app.state.lluvia.status()
+
+
+@router.post("/agent/chat")
+async def agent_chat(body: dict, request: Request, x_device_token: str | None = Header(default=None)):
+    """LLUVIA chat. Ground Station only: the paired Ground Station device token is required when Mission Link is on."""
+    from app.agent.lluvia import LluviaUnavailable
+    from app.websocket.mission import flush_events
+    link = request.app.state.link
+    if link.required:
+        dev = link.devices.get(x_device_token or "")
+        if dev is None or dev.role != "ground_station":
+            raise HTTPException(403, "LLUVIA is available to the paired Ground Station only")
+    msgs = body.get("messages")
+    if not isinstance(msgs, list):
+        raise HTTPException(422, "'messages' must be a list")
+    session = request.app.state.sessions.default
+    try:
+        out = await request.app.state.lluvia.chat(msgs, session, _mon(request))
+    except LluviaUnavailable as exc:
+        raise HTTPException(503, str(exc))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    for kind, payload in out.pop("events"):
+        await request.app.state.hub.broadcast(session, kind, payload)
+    await flush_events(request.app.state.hub, session)
+    return out
+
+
 @router.post("/agent/tools/{name}")
 async def agent_call(name: str, body: dict, request: Request, x_operator_token: str | None = Header(default=None)):
     from app.websocket.mission import flush_events

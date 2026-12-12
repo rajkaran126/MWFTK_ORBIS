@@ -4,6 +4,7 @@ import { useMission } from "../../providers/MissionProvider";
 import { useReadiness } from "../../hooks/useReadiness";
 import "../../ground-station/gs.css";
 import { LinkBadge, PairingGate } from "../../components/MissionLink";
+import { LluviaPanel } from "../../components/Lluvia";
 
 export const GS_MODULES = [
   { path: "", label: "Mission Overview", icon: "◎" },
@@ -83,6 +84,7 @@ export function GroundStationLayout() {
       </aside>
       <div className="gs-body">
         <PairingGate role="ground_station" />
+        <LluviaPanel />
         <TopBar />
         <main className="gs-main"><Outlet /></main>
       </div>

@@ -36,6 +36,8 @@ async def lifespan(app: FastAPI):
         settings.vyoma_operator_token = op_token  # one token for every check (link, agent actions, manoeuvre approval)
         print(f"\n  VYOMA Mission Link: operator token for this run = {op_token}\n  (set VYOMA_OPERATOR_TOKEN in .env to fix it)\n", flush=True)
     app.state.link = MissionLink(op_token, settings.vyoma_link_required)
+    from app.agent.lluvia import Lluvia
+    app.state.lluvia = Lluvia(settings.vyoma_gemini_api_key, settings.vyoma_gemini_model)
     app.state.predictions = get_service()  # loads trained models in a background thread
     from app.core.config import REPO_ROOT
     from app.live.celestrak import CelesTrak

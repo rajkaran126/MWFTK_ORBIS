@@ -34,13 +34,27 @@ The conversational agent is now **LLUVIA** (previously SENTINEL) in the tool lay
 `"agent": "LLUVIA"`), the docs and the README. The satellite-classification rule matching the ESA *Sentinel* satellites is
 unchanged, because it refers to satellites, not the agent.
 
-LLUVIA itself does not exist yet. The validated tools are ready, but there is no model, chat UI or voice. See C1.
+**Update (Phase 10 step 3 delivered):** LLUVIA chat now exists. It needs `VYOMA_GEMINI_API_KEY` in the server's
+`.env`; without it, LLUVIA shows an explicit "unavailable" state.
+
+- **Where it lives:** on the Ground Station, behind the **LLUVIA** button at bottom right.
+- **How it answers:** the server calls Gemini, which uses function calling over VYOMA's validated tools. Two collision tools were added: `get_nearest_objects` and `get_closest_approach` (2–4 objects).
+- **What it may do:** read data, select or track a spacecraft, and open workspace pages. It has no tool that can authorise or execute a manoeuvre.
+- **What it is told:** never to state a collision probability.
+- **Limits:**
+  - at most 6 tool rounds per question;
+  - 20 questions a minute;
+  - only the paired Ground Station may use it.
+- **Traceability:** every answer lists the tools that produced it, and actions are written to the event log.
+- **Tests:** a mocked Gemini covers it (no key and no network needed in tests).
+
+Still open: LLUVIA voice (Gemini Live, Phase 10 step 4) and a test against the real Gemini API once a key exists.
 
 ## C. Open items
 
 ### High: blocks a roadmap phase or the demo
 
-1. **LLUVIA chat (Phase 10 step 3) and LLUVIA voice (step 4) are not built.** They need a Gemini API key, kept server-side only. The work includes:
+1. **LLUVIA voice (Phase 10 step 4) is not built. LLUVIA chat (step 3) is done; see B.** They need a Gemini API key, kept server-side only. The work includes:
    - a chat panel on the Ground Station;
    - the server-side Gemini function-calling loop over the existing tools;
    - push-to-talk Gemini Live.
@@ -93,3 +107,15 @@ LLUVIA itself does not exist yet. The validated tools are ready, but there is no
   - the WebSocket connects with the subprotocol header;
   - access logs contain no device token.
 - **Not yet done:** the full pairing flow in the browser. It requires the run's operator token, which belongs to you; the same flow is covered by the automated WebSocket test.
+
+## E. API keys and credentials
+
+| Key | Needed for | Where it comes from | Status |
+|---|---|---|---|
+| `VYOMA_GEMINI_API_KEY` | LLUVIA chat (step 3) and LLUVIA voice (Gemini Live, step 4) | Google AI Studio (aistudio.google.com/apikey) | **Required now**: LLUVIA is unavailable without it. The free tier has rate limits; paid usage can incur charges. |
+| `VYOMA_OPERATOR_TOKEN` | Ground Station claim, agent actions, manoeuvre approval | Not an API key: a secret you choose | Recommended. Without it the server prints a new one-time token at every start. |
+| `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` (or `DATABASE_URL`) | Cloud persistence (roadmap: Supabase Cloud) | Supabase project settings | Optional for the demo. The app runs without a database; cloud use needs your approval (charges). |
+| Space-Track.org account | Authorised current CDMs for live pairs (mode 02) | space-track.org (free account; CDM access depends on its terms) | Optional. Without it, live pairs show miss distance only. |
+| none | CelesTrak catalogue, ESA historical CDMs, NASA ISSLive | public, no key | Working |
+
+All keys stay in the server's `.env`, which git ignores. They are never sent to a browser.

@@ -20,7 +20,7 @@ from app.live.classify import CLASSES
 from app.schemas.mission import Command
 
 GEV_COMMIT = "c4c9ecc3c5ad6a9338bcd416d03473fb12fa6e11"
-WORKSPACE_PAGES = ("live", "overview", "cdm", "prediction", "decision", "digital-twin", "analytics", "logs", "settings", "presentation")
+WORKSPACE_PAGES = ("live", "overview", "cdm", "prediction", "decision", "digital-twin", "analytics", "logs", "settings")
 
 PROVENANCE = {
     "published_orbital_elements": "Element sets exactly as published by CelesTrak (OMM JSON / TLE), with their epoch.",
@@ -61,6 +61,12 @@ DECLARATIONS = [
     {"name": "get_data_provenance", "kind": "read",
      "description": "Explain the kinds of data VYOMA shows, their sources, licences and what is NOT available.",
      "parameters": _obj({})},
+    {"name": "get_nearest_objects", "kind": "read",
+     "description": "Catalogued objects nearest to a spacecraft right now (instantaneous distance and relative speed; KD-tree over SGP4 estimates). Not a conjunction assessment.",
+     "parameters": _obj({"norad_id": {"type": "integer"}}, ["norad_id"])},
+    {"name": "get_closest_approach", "kind": "read",
+     "description": "Predicted closest approach (miss distance, time of closest approach, relative speed) between every pair of 2-4 catalogued objects over the next 24 h, from SGP4. Miss distance only: no covariance, so no collision probability.",
+     "parameters": _obj({"norad_ids": {"type": "array", "items": {"type": "integer"}, "description": "2-4 NORAD numbers"}}, ["norad_ids"])},
     {"name": "select_spacecraft", "kind": "action",
      "description": "Select a catalogued spacecraft on both laptops (live monitoring).",
      "parameters": _obj({"norad_id": {"type": "integer"}}, ["norad_id"])},
@@ -98,6 +104,8 @@ def _validate(name: str, args: dict) -> dict:
             raise ToolError(f"'{k}' must be an integer")
         if spec["type"] == "string" and not isinstance(v, str):
             raise ToolError(f"'{k}' must be a string")
+        if spec["type"] == "array" and (not isinstance(v, list) or not all(isinstance(x, int) and not isinstance(x, bool) for x in v)):
+            raise ToolError(f"'{k}' must be a list of integers")
         if "enum" in spec and v not in spec["enum"]:
             raise ToolError(f"'{k}' must be one of {spec['enum']}")
     return args
@@ -146,12 +154,27 @@ def _read(name, a, monitor):
         contains = [e for e in monitor.entries if q.lower() in e["name"].lower() and e not in exact and e not in starts]
         hits = (exact + starts + contains)[:5]
         return {"query": q, "matches": [_brief(e) for e in hits], "match_found": bool(hits)}
+    if name == "get_closest_approach":
+        from app.live.proximity import inspect
+        ids = list(dict.fromkeys(a["norad_ids"]))
+        if not 2 <= len(ids) <= 4:
+            raise ToolError("give 2-4 distinct NORAD numbers")
+        missing = [i for i in ids if monitor.entry(i) is None]
+        if missing:
+            raise ToolError(f"not in the live catalogue: {missing}")
+        r = inspect(monitor, ids)
+        return {"pairs": [{k: p[k] for k in ("a", "b", "name_a", "name_b", "miss_km", "tca_utc", "rel_speed_km_s", "current_distance_km")}
+                          for p in r["pairs"]], "method": r["method"], "disclaimer": r["disclaimer"]}
     nid = a.get("norad_id")
     if nid is not None and monitor.entry(nid) is None:
         raise ToolError(f"NORAD {nid} is not in the live catalogue")
     if name == "get_estimated_state":
         monitor.compute(datetime.now(timezone.utc))
         return monitor.estimate(nid)
+    if name == "get_nearest_objects":
+        from app.live.proximity import nearest
+        monitor.compute(datetime.now(timezone.utc))
+        return {"norad_id": nid, "nearest": nearest(monitor, nid), "note": "instantaneous separation now, not a conjunction assessment"}
     if name == "get_data_freshness":
         if nid is None:
             m = monitor.meta()
@@ -181,7 +204,7 @@ def _action(name, a, session, monitor):
             raise ToolError("switch the workspace to live monitoring first (operator action)")
         events += cmd("LIVE_SELECT", norad_id=a["norad_id"])
         if name == "track_spacecraft_camera":
-            events += cmd("REQUEST_CAMERA", mode="live_follow")
+            events += cmd("REQUEST_CAMERA", mode="follow")  # the simulator turns this into Globe tracking
         return {"tool": name, "kind": "action", "done": True, "selected": a["norad_id"]}, events
     if name == "navigate_workspace":
         session.log("UI_NAVIGATE", f"Agent opened workspace page: {a['page']}")

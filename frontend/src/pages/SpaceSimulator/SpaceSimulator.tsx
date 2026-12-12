@@ -51,7 +51,10 @@ export function SpaceSimulator() {
   const camReq = mission.session?.camera_request?.command_id;
   useEffect(() => {
     const m = mission.session?.camera_request?.mode;
-    if (camReq && m) setMode(canonicalMode(m));
+    if (camReq && m) {
+      setMode(canonicalMode(m));
+      if (m === "follow" || m === "live_follow") setTracking(true); // e.g. LLUVIA "track the ISS": Globe + tracking
+    }
   }, [camReq]); // eslint-disable-line react-hooks/exhaustive-deps
   const onTex = useCallback((s: { day: boolean; night: boolean }) => setTex(s), []);
 

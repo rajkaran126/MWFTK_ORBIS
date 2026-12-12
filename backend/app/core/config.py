@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     vyoma_allow_public_clients: bool = False  # private-network-only by default (LAN demo)
     # Live monitoring (God's Eye View integration)
     vyoma_live_groups: str = "stations,visual,gps-ops,weather,science,geo,iridium-33-debris,cosmos-2251-debris"  # CelesTrak GP groups (incl. two real debris clouds)
+    vyoma_gemini_api_key: str = ""  # LLUVIA (Gemini). Server-side only, never sent to a browser
+    vyoma_gemini_model: str = "gemini-2.5-flash"
     vyoma_link_required: bool = True  # Mission Link pairing for the simulator / ground-station roles (tests: false)
     vyoma_default_mode: str = "live_monitoring"  # the simulator is a live collision monitor; tests use "simulation"
     vyoma_live_autoload: bool = True          # load the catalogue at startup (tests turn this off: no provider calls)

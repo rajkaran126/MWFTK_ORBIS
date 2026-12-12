@@ -220,7 +220,7 @@ def test_tools_validate_and_return_engine_values(tmp_path):
         run_tool("track_spacecraft_camera", {"norad_id": 25544}, s, m)
     cmd(s, "SET_OPERATING_MODE", mode="live_monitoring")
     res, ev = run_tool("track_spacecraft_camera", {"norad_id": 25544}, s, m)
-    assert [k for k, _ in ev] == ["LIVE_SELECTED", "CAMERA_REQUESTED"] and s.camera_request["mode"] == "live_follow"
+    assert [k for k, _ in ev] == ["LIVE_SELECTED", "CAMERA_REQUESTED"] and s.camera_request["mode"] == "follow"
     _, ev = run_tool("navigate_workspace", {"page": "live"}, s, m)
     assert ev == [("UI_NAVIGATE", {"page": "live", "source": "agent"})]
 
@@ -258,7 +258,7 @@ def test_two_clients_share_live_states_and_actions_need_token(tmp_path):
                    headers={"X-Operator-Token": get_settings().vyoma_operator_token})
         assert r.status_code == 200
         assert first(sim, "LIVE_SELECTED")["payload"]["selected"] == 25544
-        assert first(sim, "CAMERA_REQUESTED")["payload"]["mode"] == "live_follow"
+        assert first(sim, "CAMERA_REQUESTED")["payload"]["mode"] == "follow"
         sim.__exit__(None, None, None); gs.__exit__(None, None, None)
 
 

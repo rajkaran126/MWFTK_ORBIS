@@ -11,3 +11,4 @@ os.environ.setdefault("VYOMA_ISS_TELEMETRY_ENABLED", "false")
 os.environ.setdefault("VYOMA_DEFAULT_MODE", "simulation")
 os.environ.setdefault("VYOMA_LINK_REQUIRED", "false")
 os.environ.setdefault("VYOMA_OPERATOR_TOKEN", "test-operator-token")
+os.environ["VYOMA_GEMINI_API_KEY"] = ""  # tests never call the real Gemini API
