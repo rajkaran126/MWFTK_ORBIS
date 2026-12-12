@@ -1,0 +1,37 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+
+# Node
+node_modules/
+frontend/dist/
+
+# Data and artifacts (large / licensed)
+data/raw/*
+data/processed/*
+!data/**/.gitkeep
+intelligence/trained_models/*
+!intelligence/trained_models/.gitkeep
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
+
+# TypeScript build cache
+*.tsbuildinfo
+
+# Large downloaded sky map (public NASA asset; fetch with scripts/fetch-assets.mjs)
+frontend/public/assets/sky/*.exr
+frontend/public/assets/sky/*.jpg

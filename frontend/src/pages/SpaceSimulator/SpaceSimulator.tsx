@@ -1,0 +1,206 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { CAMERA_MODES, FREE_TARGETS, FREE_ZOOM_PRESETS_KM, OrbitalScene, QUALITY, type CameraMode, type FreeTarget, type Overlays, type PerfSample } from "../../rendering/OrbitalScene";
+import { useMission, useMissionCommand } from "../../providers/MissionProvider";
+import { formatSimTime, simUtc } from "../../utils/format";
+import { ErrorBoundary, webglAvailable } from "../../components/ErrorBoundary";
+import "./simulator.css";
+import { fmtClock, stageElapsed, STAGE_ORDER, STAGE_SCRIPT } from "../../presentation/script";
+
+const R_EARTH = 6378.137;
+const len = (v: number[]) => Math.hypot(v[0], v[1], v[2]);
+const stored = (k: string, d: string) => (typeof localStorage !== "undefined" && localStorage.getItem(k)) || d;
+
+/** Laptop 1: immersive orbital environment. Read-only view of the authoritative mission; the only
+ *  command it may send is SELECT_OBJECT. Clock control belongs to the ground station operator. */
+export function SpaceSimulator() {
+  const mission = useMission();
+  const send = useMissionCommand();
+  const [mode, setMode] = useState<CameraMode>((stored("vyoma.cam", "global") as CameraMode));
+  const [q, setQ] = useState(stored("vyoma.quality", "high"));
+  const [overlays, setOverlays] = useState<Overlays>({ labels: true, trajectories: true, velocity: false, tca: true, uncertainty: false });
+  const [tex, setTex] = useState<{ day: boolean; night: boolean } | null>(null);
+  const [sky, setSky] = useState<boolean | null>(null);
+  const onSky = useCallback((ok: boolean) => setSky(ok), []);
+  const [perf, setPerf] = useState<PerfSample | null>(null);
+  const [freeTarget, setFreeTarget] = useState<FreeTarget>("primary");
+  const [freeZoom, setFreeZoom] = useState<{ km: number; n: number } | undefined>(undefined);
+  const [cam, setCam] = useState<{ scale: number; shot: string | null }>({ scale: 1, shot: null });
+  const perfRef = useRef<PerfSample>({ fps: 0, minFps: 0, p95FrameMs: 0, frames: 0 });
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [gl] = useState(webglAvailable);
+
+  useEffect(() => localStorage.setItem("vyoma.cam", mode), [mode]);
+  useEffect(() => localStorage.setItem("vyoma.quality", q), [q]);
+  useEffect(() => {
+    const id = setInterval(() => setPerf({ ...perfRef.current }), 1000);
+    const camId = setInterval(() => {
+      const c = (window as any).__vyomaCam;
+      if (c) setCam((p) => (p.shot === c.shot && Math.abs(p.scale - c.scale) / Math.max(1, p.scale) < 0.05 ? p : { scale: c.scale, shot: c.shot }));
+    }, 250);
+    const key = (e: KeyboardEvent) => {
+      const n = Number(e.key);
+      if (n >= 1 && n <= 8 && !(e.target instanceof HTMLInputElement)) setMode(CAMERA_MODES[n - 1].id);
+    };
+    addEventListener("keydown", key);
+    return () => { clearInterval(id); clearInterval(camId); removeEventListener("keydown", key); };
+  }, []);
+  // Follow operator camera requests from the ground station (local changes remain possible afterwards).
+  const camReq = mission.session?.camera_request?.command_id;
+  useEffect(() => {
+    const m = mission.session?.camera_request?.mode;
+    if (camReq && m && CAMERA_MODES.some((c) => c.id === m)) setMode(m as CameraMode);
+  }, [camReq]); // eslint-disable-line react-hooks/exhaustive-deps
+  const onTex = useCallback((s: { day: boolean; night: boolean }) => setTex(s), []);
+
+  const { session, clock, connection, stale, objects } = mission;
+  const meta = session?.objects_meta ?? [];
+  const sel = objects.find((o) => o.object_id === session?.selected_object) ?? objects[0];
+  const selMeta = meta.find((m) => m.object_id === sel?.object_id);
+  const conj = session?.conjunction;
+  const scale = Math.round(cam.scale);
+  const toggle = (k: keyof Overlays) => setOverlays((o) => ({ ...o, [k]: !o[k] }));
+
+  return (
+    <div className="simx" ref={rootRef}>
+      {gl ? (
+        <ErrorBoundary fallback={(e) => <div className="sim-fallback">3D rendering failed: {e.message}. Orbital state remains available on the Ground Station.</div>}>
+          <OrbitalScene mission={mission} mode={mode} quality={QUALITY[q]} overlays={overlays} perf={perfRef} onTextureStatus={onTex} onSkyStatus={onSky} freeTarget={freeTarget} freeZoom={freeZoom} />
+        </ErrorBoundary>
+      ) : (
+        <div className="sim-fallback">WebGL is not available in this browser, so the 3D orbital view cannot render. The mission state below is still live.</div>
+      )}
+
+      <PresentationOverlay />
+      <header className="hud hud-tl">
+        <Link to="/" className="hud-brand">VYOMA · Space Simulation</Link>
+        <div className="hud-row">
+          <span className={`pill ${connection === "open" && !stale ? "ok" : "bad"}`}>{connection === "open" ? (stale ? "Stale state" : "Live") : connection}</span>
+          <span>Session <b>{session?.session_id ?? "—"}</b></span>
+          <span>Gen {session?.generation ?? "—"}</span>
+        </div>
+        <div className="hud-time mono">{clock ? formatSimTime(clock.sim_time) : "T+--:--:--"} · {clock?.running ? `${clock.time_scale}×` : "paused"}</div>
+        <div className="hud-sub mono">{session?.scenario && clock ? simUtc(session.scenario.epoch_utc, clock.sim_time) : ""} (simulated UTC)</div>
+        <div className="hud-tag">SYNTHETIC SCENARIO — {session?.scenario?.name ?? "none"} · Research mode</div>
+      </header>
+
+      <aside className="hud hud-tr">
+        <label className="hud-field">Camera
+          <select value={mode} onChange={(e) => setMode(e.target.value as CameraMode)}>
+            {CAMERA_MODES.map((c, i) => <option key={c.id} value={c.id}>{i + 1}. {c.label}</option>)}
+          </select>
+        </label>
+        {mode === "free" && (
+          <label className="hud-field">Free camera target
+            <select value={freeTarget} onChange={(e) => setFreeTarget(e.target.value as FreeTarget)}>
+              {FREE_TARGETS.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+            </select>
+            <span className="hud-hint">Drag to orbit · right-drag to pan · wheel to zoom</span>
+          </label>
+        )}
+        {mode === "free" && (
+          <div className="hud-toggles" aria-label="Free camera distance">
+            {FREE_ZOOM_PRESETS_KM.map((km) => (
+              <button key={km} onClick={() => setFreeZoom((z) => ({ km, n: (z?.n ?? 0) + 1 }))}>
+                {km < 1 ? `${km * 1000} m` : `${km.toLocaleString()} km`}
+              </button>
+            ))}
+          </div>
+        )}
+        {mode === "cinematic" && cam.shot && <div className="hud-shot">● {cam.shot}</div>}
+        <TwinHud />
+        <label className="hud-field">Graphics
+          <select value={q} onChange={(e) => setQ(e.target.value)}>
+            {Object.entries(QUALITY).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+          </select>
+        </label>
+        <div className="hud-toggles">
+          {(["labels", "trajectories", "velocity", "tca", "uncertainty"] as (keyof Overlays)[]).map((k) => (
+            <button key={k} className={overlays[k] ? "on" : ""} onClick={() => toggle(k)} aria-pressed={overlays[k]}>
+              {{ labels: "Labels", trajectories: "Orbits", velocity: "Velocity", tca: "Closest approach", uncertainty: "Uncertainty" }[k]}
+            </button>
+          ))}
+        </div>
+        <button className="hud-btn" onClick={() => (document.fullscreenElement ? document.exitFullscreen() : rootRef.current?.requestFullscreen())}>Fullscreen</button>
+        <div className="hud-perf mono">{perf && perf.frames ? `${perf.fps.toFixed(0)} FPS · min ${perf.minFps.toFixed(0)} · p95 ${perf.p95FrameMs.toFixed(1)} ms` : "measuring FPS…"}</div>
+      </aside>
+
+      <section className="hud hud-bl">
+        <div className="hud-objs">
+          {meta.map((m) => (
+            <button key={m.object_id} className={session?.selected_object === m.object_id ? "on" : ""}
+              disabled={connection !== "open" || stale} onClick={() => send("SELECT_OBJECT", { object_id: m.object_id })}>
+              <i style={{ background: m.role === "primary" ? "#7952cc" : "#f0a830" }} />{m.name}
+            </button>
+          ))}
+        </div>
+        {sel && selMeta && (
+          <dl className="hud-kv mono">
+            <div><dt>Altitude</dt><dd>{(len(sel.r_km) - R_EARTH).toFixed(1)} km</dd></div>
+            <div><dt>Speed</dt><dd>{len(sel.v_km_s).toFixed(3)} km/s</dd></div>
+            <div><dt>Inclination</dt><dd>{selMeta.summary.inclination_deg.toFixed(2)}°</dd></div>
+            <div><dt>Period</dt><dd>{selMeta.summary.period_s ? (selMeta.summary.period_s / 60).toFixed(1) + " min" : "N/A"}</dd></div>
+          </dl>
+        )}
+        {conj && (
+          <div className="hud-conj">
+            <b>Closest approach</b> T+{conj.tca_s.toFixed(1)} s ({clock ? formatSimTime(conj.tca_s - clock.sim_time).replace("T", "in ") : ""}) ·
+            miss <b>{conj.miss_km.toFixed(3)} km</b> · rel. speed {conj.rel_speed_km_s.toFixed(2)} km/s
+            <div className="hud-note">Collision probability: {conj.collision_probability ?? "unavailable — insufficient physical inputs"}</div>
+          </div>
+        )}
+        {overlays.uncertainty && <div className="hud-note">Uncertainty regions are not drawn. Scenarios A and B carry synthetic covariance used only for the collision-probability calculation; Scenario C has none. No schematic ellipsoid is shown to avoid implying more than the data supports.</div>}
+        <div className="hud-note">
+          {scale <= 1 ? "Spacecraft at true physical size." : `Spacecraft enlarged ×${scale.toLocaleString()} — not to scale.`}{mode === "free" ? " Scale adapts to viewing distance." : ""}
+          {" "}Earth: {tex === null ? "loading…" : tex.day ? "textured" : "procedural (Earth textures not installed)"} ·
+          attitude assumed velocity-aligned · two-body orbits from server ·
+          Sky: {sky === null ? "loading…" : sky ? "NASA SVS Deep Star Maps 2020 (Gaia DR2), true J2000 star positions" : "procedural starfield (star map not installed)"} ·
+          Moon: low-precision ephemeris, true size and phase
+        </div>
+        {(mode === "comparison" || mode === "execution") && <div className="hud-note">Candidate and executed manoeuvre trajectories arrive in Phase 06.</div>}
+      </section>
+
+      <footer className="hud hud-br mono">
+        Clock is controlled from the Ground Station · keys 1–8 switch camera
+      </footer>
+    </div>
+  );
+}
+
+/** Digital-twin status on the simulator laptop (same server state as the ground station). */
+function TwinHud() {
+  const { session } = useMission();
+  const live = (session?.candidates ?? []).filter((c) => c.generation === session?.generation);
+  const approved = live.find((c) => c.status === "approved");
+  const last = session?.manoeuvres?.length ? session.manoeuvres[session.manoeuvres.length - 1] : null;
+  if (!live.length && !last) return null;
+  const n = (st: string) => live.filter((c) => c.status === st).length;
+  return (
+    <div className="hud-twin">
+      <b>Digital twin</b> · <span className="ok">{n("validated")} validated</span> · <span className="bad">{n("rejected_by_validation")} rejected</span>
+      {approved && <div className="mono">Approved {approved.candidate_id}: simulated burn at {formatSimTime(approved.manoeuvre_time_s)}</div>}
+      {last && <div className="mono">Executed {last.candidate_id}: miss {last.miss_before_km.toFixed(3)} → {last.miss_after_km.toFixed(3)} km</div>}
+      <div className="hud-hint">Dashed: hypothetical candidates (cyan valid · red rejected · bright cyan approved); original orbit in purple. Visible when objects are enlarged.</div>
+    </div>
+  );
+}
+
+/** Server-driven presentation caption (stage + discreet timer) and the final reveal. No local stage timers. */
+function PresentationOverlay() {
+  const m = useMission();
+  const p = m.session?.presentation;
+  const [, tick] = useState(0);
+  useEffect(() => { const id = setInterval(() => tick((n) => n + 1), 500); return () => clearInterval(id); }, []);
+  if (!p?.active) return null;
+  const n = STAGE_ORDER.indexOf(p.state) + 1;
+  return (
+    <>
+      <div className="pres-cap" role="status">
+        <span className="pres-cap-n">{n}/{STAGE_ORDER.length}</span> {STAGE_SCRIPT[p.state].title}
+        {p.state === "AWAITING_APPROVAL" && <span className="pres-cap-wait"> · awaiting authorisation at the ground station</span>}
+        <span className="pres-cap-t mono">{fmtClock(stageElapsed(m))}{p.paused ? " · paused" : ""}</span>
+      </div>
+      {p.state === "COMPLETE" && <div className="pres-final-sim"><div>VYOMA</div><span>PREDICT. DECIDE. VALIDATE.</span></div>}
+    </>
+  );
+}

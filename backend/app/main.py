@@ -1,0 +1,57 @@
+import asyncio
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from app.api.intelligence import router as intelligence_router
+from app.api.system import router as system_router
+from app.prediction.service import get_service
+from app.core.config import REPO_ROOT, get_settings
+from app.core.logging import configure_logging, get_logger
+from app.sessions.manager import SessionManager
+from app.websocket.mission import Hub, router as ws_router, simulation_loop
+
+settings = get_settings()
+configure_logging(settings.vyoma_log_level)
+log = get_logger("main")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    app.state.sessions = SessionManager(settings.vyoma_default_session_id)
+    app.state.hub = Hub()
+    app.state.predictions = get_service()  # loads trained models in a background thread
+    for s in app.state.sessions.all():
+        s.models_ready = lambda: app.state.predictions.status == "ok"
+    loop = asyncio.create_task(simulation_loop(app, settings.vyoma_state_hz))
+    log.info("VYOMA backend started", extra={"ctx": {"session": settings.vyoma_default_session_id, "state_hz": settings.vyoma_state_hz}})
+    yield
+    loop.cancel()
+
+
+app = FastAPI(title="VYOMA Mission Server", lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+app.include_router(system_router)
+app.include_router(intelligence_router)
+app.include_router(ws_router)
+
+# Production/LAN mode: serve the built frontend from the same origin.
+DIST = REPO_ROOT / "frontend" / "dist"
+if DIST.exists():
+    app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    async def spa(path: str):
+        candidate = DIST / path
+        if path and candidate.is_file() and Path(candidate).resolve().is_relative_to(DIST):
+            return FileResponse(candidate)
+        return FileResponse(DIST / "index.html")

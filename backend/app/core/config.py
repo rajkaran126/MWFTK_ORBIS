@@ -1,0 +1,36 @@
+"""Application configuration loaded from environment variables / .env."""
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=REPO_ROOT / ".env", env_file_encoding="utf-8", extra="ignore"
+    )
+
+    vyoma_env: str = "development"
+    vyoma_host: str = "0.0.0.0"
+    vyoma_port: int = 8000
+    vyoma_log_level: str = "INFO"
+    vyoma_cors_origins: str = "http://localhost:3000"
+
+    database_url: str = ""
+    supabase_url: str = ""
+    supabase_service_role_key: str = ""
+
+    vyoma_default_session_id: str = "vyoma-default"
+    vyoma_operator_token: str = "change-me"
+    vyoma_state_hz: float = 10.0  # authoritative state broadcast rate (5-15 Hz target)
+
+    @property
+    def cors_origins(self) -> list[str]:
+        return [o.strip() for o in self.vyoma_cors_origins.split(",") if o.strip()]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

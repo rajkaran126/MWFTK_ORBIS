@@ -1,0 +1,47 @@
+/* Space simulator: the orbital environment dominates; HUD stays minimal and legible. */
+.simx { position: fixed; inset: 0; background: #000; color: #fff; overflow: hidden; font-size: 13px; }
+.simx canvas { display: block; }
+.hud { position: absolute; z-index: 5; padding: 12px 14px; border-radius: 12px; background: rgba(4, 6, 12, .55); border: 1px solid rgba(255,255,255,.1); backdrop-filter: blur(6px); }
+.hud-tl { top: 16px; left: 16px; display: grid; gap: 4px; min-width: 300px; }
+.hud-brand { font-weight: 700; letter-spacing: .08em; text-decoration: none; font-size: 12px; text-transform: uppercase; color: #eae3f6; }
+.hud-row { display: flex; gap: 12px; align-items: center; color: #a8afba; }
+.hud-row b { color: #fff; font-weight: 600; }
+.pill { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
+.pill.ok { background: rgba(74, 222, 128, .18); color: #86efac; } .pill.bad { background: rgba(248, 113, 113, .2); color: #fca5a5; }
+.hud-time { font-size: 22px; font-weight: 300; }
+.hud-sub { color: #a8afba; font-size: 12px; }
+.hud-tag { margin-top: 4px; font-size: 10.5px; letter-spacing: .08em; color: #c4b5fd; text-transform: uppercase; }
+.hud-tr { top: 16px; right: 16px; display: grid; gap: 8px; width: 270px; }
+.hud-field { display: grid; gap: 3px; font-size: 11px; color: #a8afba; text-transform: uppercase; letter-spacing: .06em; }
+.hud-field select, .hud-btn, .hud-toggles button, .hud-objs button { background: rgba(255,255,255,.06); color: #fff; border: 1px solid rgba(255,255,255,.18); border-radius: 8px; height: 30px; padding: 0 10px; font: inherit; font-size: 12px; cursor: pointer; }
+.hud-field select option { color: #000; }
+.hud-toggles { display: flex; flex-wrap: wrap; gap: 6px; }
+.hud-toggles button.on, .hud-objs button.on { background: rgba(121, 82, 204, .45); border-color: #7952cc; }
+.hud-perf { font-size: 11px; color: #a8afba; }
+.hud-bl { left: 16px; bottom: 16px; display: grid; gap: 8px; max-width: min(620px, 60vw); }
+.hud-objs { display: flex; gap: 6px; flex-wrap: wrap; }
+.hud-objs button i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; }
+.hud-objs button:disabled { opacity: .5; cursor: not-allowed; }
+.hud-kv { display: flex; gap: 18px; margin: 0; flex-wrap: wrap; } .hud-kv dt { font-size: 10.5px; color: #a8afba; } .hud-kv dd { margin: 2px 0 0; font-size: 14px; }
+.hud-conj { font-size: 12.5px; line-height: 1.5; } .hud-conj b { color: #fde68a; }
+.hud-note { font-size: 11px; color: #a8afba; line-height: 1.45; }
+.hud-br { right: 16px; bottom: 16px; font-size: 11px; color: #a8afba; padding: 8px 12px; }
+.mono { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-variant-numeric: tabular-nums; }
+@media (max-width: 900px) { .hud-tr { width: 210px; } .hud-bl { max-width: 90vw; } }
+.sim-fallback { position: absolute; inset: 0; display: grid; place-items: center; padding: 40px; text-align: center; color: #a8afba; font-size: 14px; }
+.hud-hint { font-size: 10.5px; text-transform: none; letter-spacing: 0; color: #8b93a7; }
+.hud-shot { font-size: 12px; color: #fde68a; letter-spacing: .04em; }
+.hud-twin { margin-top: 8px; font-size: 12px; line-height: 1.5; background: rgba(8, 12, 24, .6); border: 1px solid rgba(255,255,255,.12); border-radius: 6px; padding: 6px 8px; max-width: 300px; }
+.hud-twin .ok { color: #3ddc84; } .hud-twin .bad { color: #ff5a4f; }
+.pres-cap { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 6; pointer-events: none;
+  background: rgba(8, 12, 24, .62); border: 1px solid rgba(255,255,255,.14); border-radius: 18px; padding: 5px 14px;
+  font-size: 13px; color: #e9ecf5; letter-spacing: .02em; white-space: nowrap; }
+.pres-cap-n { color: #a58cf0; font-weight: 700; margin-right: 4px; }
+.pres-cap-wait { color: #ffcf6b; }
+.pres-cap-t { margin-left: 10px; color: #9aa3b8; font-size: 11.5px; }
+.pres-final-sim { position: absolute; inset: auto 0 38%; z-index: 6; text-align: center; pointer-events: none; color: #fff;
+  text-shadow: 0 2px 18px rgba(0,0,0,.7); animation: presSimReveal 3s ease-out both; }
+.pres-final-sim div { font-size: 72px; font-weight: 800; letter-spacing: .3em; }
+.pres-final-sim span { font-size: 18px; letter-spacing: .45em; color: #c9b8ff; }
+@keyframes presSimReveal { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .pres-final-sim { animation: none; } }

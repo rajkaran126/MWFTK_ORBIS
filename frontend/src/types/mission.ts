@@ -1,0 +1,149 @@
+// Shared mission protocol types. Mirrors backend/app/schemas/mission.py and sessions/manager.py.
+// Frame: ECI (J2000 axes). Units: km, km/s, seconds since scenario epoch.
+
+export type ClientRole = "simulator" | "ground_station" | "home" | "observer";
+
+export type ServerEventType =
+  | "SESSION_SNAPSHOT" | "CLIENT_PRESENCE" | "CLOCK_UPDATE" | "STATE_UPDATE" | "SCENARIO_CHANGED"
+  | "CONJUNCTION_DETECTED" | "PREDICTION_READY" | "DECISION_UPDATED" | "CANDIDATE_GENERATED"
+  | "CANDIDATE_VALIDATED" | "MANOEUVRE_AUTHORISED" | "MANOEUVRE_EXECUTED" | "PRESENTATION_STAGE_CHANGED"
+  | "SIMULATION_RESET" | "COMMAND_ACK" | "COMMAND_REJECTED" | "HEARTBEAT" | "ERROR"
+  | "CAMERA_REQUESTED" | "EVENT_LOGGED" | "MANOEUVRE_REJECTED"; // VYOMA additions
+
+export type CommandType =
+  | "PLAY" | "PAUSE" | "SET_TIME_SCALE" | "LOAD_SCENARIO" | "RESET_SCENARIO" | "SEEK_SIMULATION"
+  | "SELECT_OBJECT" | "SELECT_CONJUNCTION" | "RUN_PREDICTION" | "SIMULATE_CANDIDATE" | "APPROVE_MANOEUVRE"
+  | "REJECT_MANOEUVRE" | "START_PRESENTATION" | "PAUSE_PRESENTATION" | "RESUME_PRESENTATION"
+  | "NEXT_PRESENTATION_STAGE" | "REQUEST_CAMERA" | "ASSESS_DECISION" | "EXIT_PRESENTATION";
+
+export const TIME_SCALES = [1, 10, 60, 600, 3600] as const;
+
+export interface ServerEvent<P = any> {
+  type: ServerEventType;
+  session_id?: string;
+  generation?: number;
+  revision?: number;
+  seq?: number;
+  server_time?: number; // unix seconds
+  payload: P;
+}
+
+export type Presence = Partial<Record<ClientRole, number>>;
+export type Vec3 = [number, number, number];
+
+export interface Clock { sim_time: number; time_scale: number; running: boolean; duration: number | null }
+export interface ObjectState { object_id: string; r_km: Vec3; v_km_s: Vec3 }
+export interface OrbitSummary {
+  altitude_km: number; speed_km_s: number; inclination_deg: number; eccentricity: number;
+  semi_major_axis_km: number | null; period_s: number | null;
+}
+export interface ObjectMeta { object_id: string; name: string; role: "primary" | "secondary"; model: string; summary: OrbitSummary }
+export interface ScenarioInfo {
+  scenario_id: string; name: string; category: string; description: string; epoch_utc: string;
+  duration_s: number; design_tca_s: number; design_miss_km: number; provenance: string; notes: string[];
+  covariance?: { primary_sigma_rtn_km: Vec3; secondary_sigma_rtn_km: Vec3; hard_body_radius_km: number; provenance: string } | null;
+}
+export interface MissionEvent { event_id?: number; kind: string; message: string; wall_time: number; sim_time: number; generation: number; scenario_id: string | null; [k: string]: unknown }
+
+export interface Conjunction {
+  conjunction_id: string; primary: string; secondary: string; tca_s: number; miss_km: number; rel_speed_km_s: number;
+  rtn_km: Vec3; r_primary_km: Vec3; r_secondary_km: Vec3; window_s: [number, number]; method: string;
+  at_window_edge: boolean; provenance: string; collision_probability: number | null; collision_probability_note: string;
+  range_profile: [number, number][]; // [sim_time_s, range_km]
+}
+export interface PredictionSummary {
+  prediction_id: string; created_at: number; event_id: number; horizon_days: number; split: string; in_sample: boolean;
+  selected_model: string; model_version: string; predicted_final_log10_risk: number; danger_probability_calibrated: number;
+  flag_dangerous: boolean; n_eligible_cdms: number; retrospective_final_log10_risk: number; selected_test_pr_auc?: number;
+}
+export type DecisionOutcome = "MANOEUVRE_ASSESSMENT" | "NO_MANOEUVRE" | "HUMAN_REVIEW";
+export interface DecisionReason { check: string; status: "pass" | "fail" | "info" | "escalate"; detail: string }
+export interface Decision {
+  decision_id: string; created_at: number; sim_time: number; generation: number; scenario_id: string | null;
+  outcome: DecisionOutcome; reasons: DecisionReason[]; authorisation: string; policy: Record<string, number | boolean>;
+  evidence: {
+    physical: { conjunction_id: string; miss_km: number; tca_s: number; collision_probability: number | null; collision_probability_note?: string } | null;
+    model: (Partial<PredictionSummary> & { pairing: string }) | null;
+  };
+}
+export interface Constraint { constraint: string; passed: boolean; value: unknown; limit: unknown; detail: string }
+export type CandidateStatus = "validated" | "rejected_by_validation" | "approved" | "executed" | "rejected_by_operator" | "invalidated" | "aborted";
+export interface Candidate {
+  candidate_id: string; created_at: number; generation: number; status: CandidateStatus; status_detail?: string;
+  initial_state_ref: { object_id: string; fingerprint: string; revision: number; ref_time_s: number };
+  manoeuvre_time_s: number; delta_v_m_s: number; delta_v_rtn_m_s: Vec3; delta_v_eci_m_s: Vec3; reference_frame: string;
+  original: { miss_km: number; tca_s: number; collision_probability: number | null };
+  revised: { miss_km: number; tca_s: number; rel_speed_km_s: number; rtn_km: Vec3; collision_probability: number | null; collision_probability_note: string };
+  validation: { check: string; passed: boolean; detail: string }[]; constraints: Constraint[];
+  validation_scope: string; propagation: string; trajectory: Vec3[];
+}
+export interface ManoeuvreRecord {
+  candidate_id: string; executed_sim_time_s: number; executed_at: number; delta_v_m_s: number; delta_v_rtn_m_s: Vec3;
+  miss_before_km: number; miss_after_km: number; predicted_miss_km: number; tca_after_s: number;
+  collision_probability_after: number | null; generation: number; note: string; delta_v_eci_m_s?: Vec3;
+}
+export type PresentationStage = "READY" | "INTRO" | "CONJUNCTION" | "PREDICTION" | "CANDIDATE_VALIDATION" | "AWAITING_APPROVAL"
+  | "SIMULATED_EXECUTION" | "RESULTS" | "ALTERNATIVE_SCENARIOS" | "COMPLETE";
+export interface ReadinessCheck { check: string; status: "ok" | "warn" | "fail"; detail: string; ms: number }
+export interface AlternativeOutcome {
+  scenario_id: string; name: string; outcome: DecisionOutcome; miss_km: number; tca_s: number;
+  collision_probability: number | null; collision_probability_note: string; reasons: DecisionReason[];
+}
+export interface Presentation {
+  active: boolean; state: PresentationStage; run_id: string | null; paused: boolean; finished: boolean;
+  started_at?: number; stage_elapsed_s?: number; active_elapsed_s?: number; target_total_s?: number;
+  durations?: Record<string, number | null>; stage_log?: { state: PresentationStage; at_active_s: number; at_wall_s: number }[];
+  readiness?: ReadinessCheck[]; prediction?: (PredictionSummary & { selection?: string }) | null; prediction_note?: string | null;
+  candidate_a?: string | null; candidate_b?: string | null; alternatives?: AlternativeOutcome[] | null;
+  execution?: ManoeuvreRecord | null;
+  measured?: { active_s: number; wall_s: number; awaiting_approval_s: number; target_s: number } | null;
+}
+export interface DecisionState {
+  decisions: Decision[]; candidates: Candidate[]; manoeuvres: ManoeuvreRecord[]; dv_used_m_s: number; policy: Record<string, number | boolean>;
+}
+export interface CameraRequest { mode: string; command_id: string; sim_time: number }
+export interface Orientation { gmst_rad: number; sun_eci: Vec3; moon_eci_km?: Vec3 }
+
+export interface SessionSnapshot {
+  session_id: string; generation: number; revision: number; seq: number; created_at: number;
+  presence: Presence; client_id?: string; role?: ClientRole;
+  frame: { name: string; position_unit: string; velocity_unit: string; time: string };
+  scenario: ScenarioInfo | null;
+  scenarios: { scenario_id: string; name: string; category: string }[];
+  objects_meta: ObjectMeta[];
+  trajectories: Record<string, Vec3[]>;
+  selected_object: string | null;
+  conjunction: Conjunction | null;
+  selected_conjunction: string | null;
+  camera_request: CameraRequest | null;
+  predictions: PredictionSummary[];
+  events: MissionEvent[];
+  presentation?: Presentation;
+  decisions?: Decision[]; candidates?: Candidate[]; manoeuvres?: ManoeuvreRecord[]; dv_used_m_s?: number; policy?: Record<string, number | boolean>;
+  gmst_rad?: number;
+  sun_eci?: Vec3;
+  moon_eci_km?: Vec3;
+  clock: Clock;
+  objects: ObjectState[];
+}
+
+export type ConnectionState = "connecting" | "open" | "reconnecting" | "closed";
+
+export interface CommandResult { ok: boolean; type: CommandType; reason?: string; duplicate?: boolean }
+
+export interface MissionState {
+  connection: ConnectionState;
+  stale: boolean; // no authoritative update recently — controls are disabled, state shown as stale
+  session: SessionSnapshot | null;
+  presence: Presence;
+  latencyMs: number | null; // half heartbeat round trip
+  lastMessageAt: number | null;
+  clock: Clock | null;
+  objects: ObjectState[];
+  stateReceivedAt: number | null; // performance.now() when `objects` arrived (for interpolation)
+  serverTime: number | null;
+  orientation: Orientation | null; // Earth rotation + Sun direction at the sample time
+  seq: number;
+  lastCommand: CommandResult | null;
+  presentationAt?: number | null; // performance.now() when the presentation state last arrived (local stage-timer extrapolation)
+}

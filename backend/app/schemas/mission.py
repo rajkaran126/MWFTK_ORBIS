@@ -1,0 +1,37 @@
+"""Typed mission protocol. Mirrored in frontend/src/types/mission.ts."""
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+CommandType = Literal[
+    "PLAY", "PAUSE", "SET_TIME_SCALE", "LOAD_SCENARIO", "RESET_SCENARIO", "SEEK_SIMULATION",
+    "SELECT_OBJECT", "SELECT_CONJUNCTION", "RUN_PREDICTION", "SIMULATE_CANDIDATE",
+    "APPROVE_MANOEUVRE", "REJECT_MANOEUVRE", "START_PRESENTATION", "PAUSE_PRESENTATION",
+    "RESUME_PRESENTATION", "NEXT_PRESENTATION_STAGE", "REQUEST_CAMERA", "ASSESS_DECISION", "EXIT_PRESENTATION",
+]
+
+EventType = Literal[
+    "SESSION_SNAPSHOT", "CLIENT_PRESENCE", "CLOCK_UPDATE", "STATE_UPDATE", "SCENARIO_CHANGED",
+    "CONJUNCTION_DETECTED", "PREDICTION_READY", "DECISION_UPDATED", "CANDIDATE_GENERATED",
+    "CANDIDATE_VALIDATED", "MANOEUVRE_AUTHORISED", "MANOEUVRE_EXECUTED", "PRESENTATION_STAGE_CHANGED",
+    "SIMULATION_RESET", "COMMAND_ACK", "COMMAND_REJECTED", "HEARTBEAT", "ERROR",
+    # VYOMA additions beyond the base protocol:
+    "CAMERA_REQUESTED", "EVENT_LOGGED", "MANOEUVRE_REJECTED",
+]
+
+
+class Command(BaseModel):
+    """Client → server. Authorisation comes from the server-side connection role, never the payload."""
+    type: CommandType
+    command_id: str = Field(min_length=8, max_length=64)
+    session_id: str
+    generation: int | None = None  # if given, must equal the current simulation generation
+    expected_revision: int | None = None  # if given, must equal the current state revision
+    issued_at: float | None = None  # client wall clock (ms since epoch), informational
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class ObjectState(BaseModel):
+    object_id: str
+    r_km: tuple[float, float, float]
+    v_km_s: tuple[float, float, float]

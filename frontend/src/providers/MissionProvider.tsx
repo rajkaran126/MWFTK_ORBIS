@@ -1,0 +1,212 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useLocation } from "react-router-dom";
+import type { DecisionState,
+  ClientRole, CommandResult, CommandType, MissionState, ServerEvent, SessionSnapshot,
+} from "../types/mission";
+
+const DEFAULT_SESSION = "vyoma-default";
+const HEARTBEAT_MS = 2000;
+const STALE_MS = 2500; // no message for this long => state is stale
+const COMMAND_TIMEOUT_MS = 5000;
+
+type Send = (type: CommandType, payload?: Record<string, unknown>, opts?: { bindGeneration?: boolean }) => Promise<CommandResult>;
+interface Ctx { state: MissionState; sendCommand: Send }
+const MissionContext = createContext<Ctx | null>(null);
+
+export function roleForPath(path: string): ClientRole {
+  if (path.startsWith("/simulator")) return "simulator";
+  if (path.startsWith("/ground-station")) return "ground_station";
+  return "home";
+}
+
+function wsUrl(role: ClientRole) {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  return `${proto}://${location.host}/ws/mission/${DEFAULT_SESSION}?role=${role}`;
+}
+
+// crypto.randomUUID only exists in secure contexts; LAN http:// pages need a fallback.
+const newId = () =>
+  typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+
+const INITIAL: MissionState = {
+  connection: "connecting", stale: true, session: null, presence: {}, latencyMs: null, lastMessageAt: null,
+  clock: null, objects: [], stateReceivedAt: null, serverTime: null, orientation: null, seq: 0, lastCommand: null,
+};
+
+/**
+ * Root-level mission connection. Survives navigation; the socket re-opens only when the client's
+ * role changes. All state is the server's: a snapshot on (re)connect replaces local state, stale or
+ * out-of-order messages are discarded, and nothing is simulated locally.
+ */
+export function MissionProvider({ children }: { children: ReactNode }) {
+  const role = roleForPath(useLocation().pathname);
+  const [state, setState] = useState<MissionState>(INITIAL);
+  const wsRef = useRef<WebSocket | null>(null);
+  const pending = useRef(new Map<string, { resolve: (r: CommandResult) => void; timer: ReturnType<typeof setTimeout>; type: CommandType }>());
+  const genRef = useRef<number | null>(null);
+  const attempt = useRef(0);
+
+  useEffect(() => {
+    let hb: ReturnType<typeof setInterval> | undefined;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let disposed = false;
+    let lastSeq = 0;
+
+    const applySnapshot = (snap: SessionSnapshot, msg: ServerEvent) => {
+      genRef.current = snap.generation;
+      lastSeq = msg.seq ?? lastSeq;
+      setState((s) => ({
+        ...s, session: snap, presence: snap.presence, clock: snap.clock, objects: snap.objects,
+        stateReceivedAt: performance.now(), serverTime: msg.server_time ?? null, seq: lastSeq,
+        orientation: snap.gmst_rad !== undefined && snap.sun_eci ? { gmst_rad: snap.gmst_rad, sun_eci: snap.sun_eci, moon_eci_km: snap.moon_eci_km } : s.orientation,
+        lastMessageAt: Date.now(), stale: false, presentationAt: performance.now(),
+      }));
+    };
+
+    const connect = () => {
+      const ws = new WebSocket(wsUrl(role));
+      wsRef.current = ws;
+      lastSeq = 0; // a new connection starts a fresh sequence window via its snapshot
+      ws.onopen = () => {
+        attempt.current = 0;
+        setState((s) => ({ ...s, connection: "open" }));
+        hb = setInterval(() => ws.readyState === 1 && ws.send(JSON.stringify({ type: "HEARTBEAT", client_ts: performance.now() })), HEARTBEAT_MS);
+      };
+      ws.onmessage = (e) => {
+        const msg = JSON.parse(e.data) as ServerEvent;
+        if (msg.type === "SESSION_SNAPSHOT" || msg.type === "SCENARIO_CHANGED" || msg.type === "SIMULATION_RESET" || msg.type === "MANOEUVRE_EXECUTED") {
+          if (msg.type !== "SESSION_SNAPSHOT" && (msg.seq ?? 0) <= lastSeq) return;
+          return applySnapshot(msg.payload as SessionSnapshot, msg);
+        }
+        if (msg.seq !== undefined) {
+          if (msg.seq <= lastSeq) return; // duplicate or out of order: discard
+          lastSeq = msg.seq;
+        }
+        if (msg.generation !== undefined && genRef.current !== null && msg.generation !== genRef.current &&
+            (msg.type === "STATE_UPDATE" || msg.type === "CLOCK_UPDATE")) {
+          ws.send(JSON.stringify({ type: "REQUEST_SNAPSHOT" })); // we missed a timeline change: resync
+          return;
+        }
+        if (msg.type === "COMMAND_ACK" || msg.type === "COMMAND_REJECTED") {
+          const p = msg.payload as { command_id: string; reason?: string; duplicate?: boolean };
+          const entry = pending.current.get(p.command_id);
+          if (entry) {
+            clearTimeout(entry.timer);
+            pending.current.delete(p.command_id);
+            const result = { ok: msg.type === "COMMAND_ACK", type: entry.type, reason: p.reason, duplicate: p.duplicate };
+            entry.resolve(result);
+            setState((s) => ({ ...s, lastCommand: result }));
+          }
+        }
+        setState((s) => {
+          const next: MissionState = { ...s, lastMessageAt: Date.now(), stale: false, seq: lastSeq };
+          switch (msg.type) {
+            case "CLIENT_PRESENCE":
+              return { ...next, presence: msg.payload };
+            case "EVENT_LOGGED":
+              return s.session ? { ...next, session: { ...s.session, events: [...s.session.events, ...msg.payload.events].slice(-500) } } : next;
+            case "PREDICTION_READY":
+              return s.session ? { ...next, session: { ...s.session, predictions: [...(s.session.predictions ?? []), msg.payload].slice(-20) } } : next;
+            case "DECISION_UPDATED": case "CANDIDATE_VALIDATED": case "MANOEUVRE_AUTHORISED": case "MANOEUVRE_REJECTED":
+              return s.session ? { ...next, session: { ...s.session, ...(msg.payload as DecisionState), revision: msg.revision ?? s.session.revision } } : next;
+            case "PRESENTATION_STAGE_CHANGED":
+              return s.session ? { ...next, presentationAt: performance.now(), session: { ...s.session, presentation: msg.payload.presentation } } : next;
+            case "CAMERA_REQUESTED":
+              return s.session ? { ...next, session: { ...s.session, camera_request: msg.payload } } : next;
+            case "HEARTBEAT":
+              return typeof msg.payload.client_ts === "number"
+                ? { ...next, latencyMs: (performance.now() - msg.payload.client_ts) / 2 } : next;
+            case "STATE_UPDATE":
+              return {
+                ...next, clock: msg.payload.clock ?? s.clock, objects: msg.payload.objects ?? s.objects,
+                stateReceivedAt: performance.now(), serverTime: msg.server_time ?? s.serverTime,
+                orientation: msg.payload.gmst_rad !== undefined ? { gmst_rad: msg.payload.gmst_rad, sun_eci: msg.payload.sun_eci, moon_eci_km: msg.payload.moon_eci_km } : s.orientation,
+                session: s.session && msg.payload.selected_object !== undefined
+                  ? { ...s.session, selected_object: msg.payload.selected_object, revision: msg.revision ?? s.session.revision,
+                      selected_conjunction: msg.payload.selected_conjunction ?? s.session.selected_conjunction }
+                  : s.session,
+              };
+            case "CLOCK_UPDATE":
+              return {
+                ...next, clock: msg.payload.clock,
+                session: s.session && msg.payload.event ? { ...s.session, events: [...s.session.events, msg.payload.event].slice(-50) } : s.session,
+              };
+            default:
+              return next;
+          }
+        });
+      };
+      ws.onclose = () => {
+        clearInterval(hb);
+        failPending("connection lost");
+        if (disposed) return;
+        const delay = Math.min(10000, 500 * 2 ** attempt.current++); // exponential backoff
+        setState((s) => ({ ...s, connection: "reconnecting", stale: true }));
+        retry = setTimeout(connect, delay);
+      };
+    };
+    connect();
+
+    // Stale-state watchdog: genuine indicator, also disables consequential controls.
+    const watchdog = setInterval(() => {
+      setState((s) => {
+        const stale = s.connection !== "open" || !s.lastMessageAt || Date.now() - s.lastMessageAt > STALE_MS;
+        return stale === s.stale ? s : { ...s, stale };
+      });
+    }, 500);
+
+    return () => {
+      disposed = true;
+      clearInterval(hb);
+      clearInterval(watchdog);
+      clearTimeout(retry);
+      wsRef.current?.close();
+      failPending("navigated away");
+    };
+  }, [role]);
+
+  function failPending(reason: string) {
+    pending.current.forEach((p) => {
+      clearTimeout(p.timer);
+      p.resolve({ ok: false, type: p.type, reason });
+    });
+    pending.current.clear();
+  }
+
+  const sendCommand: Send = useCallback((type, payload = {}, opts = {}) => {
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      const r: CommandResult = { ok: false, type, reason: "not connected to the mission server" };
+      setState((s) => ({ ...s, lastCommand: r }));
+      return Promise.resolve(r);
+    }
+    const command_id = newId();
+    return new Promise<CommandResult>((resolve) => {
+      const timer = setTimeout(() => {
+        pending.current.delete(command_id);
+        const r: CommandResult = { ok: false, type, reason: "no acknowledgement (timeout)" };
+        setState((s) => ({ ...s, lastCommand: r }));
+        resolve(r);
+      }, COMMAND_TIMEOUT_MS);
+      pending.current.set(command_id, { resolve, timer, type });
+      ws.send(JSON.stringify({
+        type, command_id, session_id: DEFAULT_SESSION, payload, issued_at: Date.now(),
+        generation: opts.bindGeneration ? genRef.current ?? undefined : undefined,
+      }));
+    });
+  }, []);
+
+  const value = useMemo(() => ({ state, sendCommand }), [state, sendCommand]);
+  return <MissionContext.Provider value={value}>{children}</MissionContext.Provider>;
+}
+
+function useCtx(): Ctx {
+  const ctx = useContext(MissionContext);
+  if (!ctx) throw new Error("useMission must be used inside MissionProvider");
+  return ctx;
+}
+
+export const useMission = (): MissionState => useCtx().state;
+export const useMissionCommand = (): Send => useCtx().sendCommand;

@@ -1,0 +1,245 @@
+"""Mission WebSocket channel: /ws/mission/{session_id}?role=simulator|ground_station|home|observer
+
+Every server message has the envelope
+    {type, session_id, generation, revision, seq, server_time, payload}
+seq increases monotonically per session; clients ignore anything with seq <= the last seen.
+"""
+import asyncio
+import json
+import time
+
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from pydantic import ValidationError
+
+from app.core.logging import get_logger
+from app.schemas.mission import Command
+
+router = APIRouter()
+log = get_logger("ws")
+
+VALID_ROLES = {"simulator", "ground_station", "home", "observer"}
+SEND_TIMEOUT_S = 1.0
+
+
+async def flush_events(hub: "Hub", session) -> None:
+    events = session.drain_events()
+    if events:
+        await hub.broadcast(session, "EVENT_LOGGED", {"events": events})
+
+
+class Hub:
+    """Connections per session + ordered broadcast."""
+
+    def __init__(self) -> None:
+        self.connections: dict[str, dict[str, WebSocket]] = {}
+
+    def envelope(self, session, kind: str, payload: dict) -> str:
+        session.seq += 1
+        return json.dumps({
+            "type": kind, "session_id": session.session_id, "generation": session.generation,
+            "revision": session.revision, "seq": session.seq, "server_time": time.time(), "payload": payload,
+        }, separators=(",", ":"))
+
+    async def _send(self, ws: WebSocket, msg: str) -> None:
+        try:
+            await asyncio.wait_for(ws.send_text(msg), SEND_TIMEOUT_S)
+        except Exception:
+            pass  # the receive loop notices the disconnect and cleans up
+
+    async def send(self, ws: WebSocket, session, kind: str, payload: dict) -> None:
+        await self._send(ws, self.envelope(session, kind, payload))
+
+    async def broadcast(self, session, kind: str, payload: dict) -> None:
+        conns = list(self.connections.get(session.session_id, {}).values())
+        if not conns:
+            return
+        msg = self.envelope(session, kind, payload)
+        await asyncio.gather(*(self._send(ws, msg) for ws in conns))
+
+
+async def simulation_loop(app, hz: float) -> None:
+    """The single authoritative tick: advance the shared clock, then broadcast state."""
+    period = 1.0 / hz
+    last = time.monotonic()
+    while True:
+        await asyncio.sleep(period)
+        now = time.monotonic()
+        dt, last = now - last, now
+        hub: Hub = app.state.hub
+        for session in app.state.sessions.all():
+            try:
+                fired = session.advance(dt)
+            except Exception:
+                log.exception("tick failed", extra={"ctx": {"session": session.session_id}})
+                continue
+            for event in fired:
+                if event.get("kind") == "MANOEUVRE_EXECUTED":  # authoritative state changed: full resync on every laptop
+                    await hub.broadcast(session, "MANOEUVRE_EXECUTED", session.snapshot())
+                if event.get("kind") == "SIMULATION_END":
+                    await hub.broadcast(session, "CLOCK_UPDATE", {"clock": session.clock.to_dict(), "event": event})
+            from app.presentation import director
+            try:
+                for kind, payload in director.tick(session, dt):
+                    await hub.broadcast(session, kind, payload)
+            except Exception:
+                log.exception("presentation tick failed", extra={"ctx": {"session": session.session_id}})
+            await hub.broadcast(session, "STATE_UPDATE", session.state_payload())
+            await flush_events(hub, session)
+
+
+async def _run_prediction(ws, hub, session, cmd, role) -> None:
+    """Operator command: genuine inference on a historical CDM event (runs in a worker thread)."""
+    from app.api.intelligence import publish
+    from intelligence.inference import InsufficientData
+    base = {"command_id": cmd.command_id, "type": cmd.type}
+    if role != "ground_station":
+        await hub.send(ws, session, "COMMAND_REJECTED", {**base, "reason": "RUN_PREDICTION requires the ground-station operator role"})
+        return
+    try:
+        event_id, horizon = int(cmd.payload["event_id"]), float(cmd.payload.get("horizon_days", 2.0))
+    except (KeyError, TypeError, ValueError):
+        await hub.send(ws, session, "COMMAND_REJECTED", {**base, "reason": "payload needs integer event_id and optional horizon_days"})
+        return
+    await hub.send(ws, session, "COMMAND_ACK", {**base, "status": "running"})
+    try:
+        res = await ws.app.state.predictions.predict(event_id, horizon)
+    except (RuntimeError, KeyError, InsufficientData) as exc:
+        reason = f"unknown event {event_id}" if isinstance(exc, KeyError) else str(exc)
+        session.log("PREDICTION_FAILED", f"Event {event_id} @ {horizon:g} d: {reason}", command_id=cmd.command_id)
+        await hub.send(ws, session, "ERROR", {**base, "reason": reason})
+        await flush_events(hub, session)
+        return
+    await publish(ws.app, res)
+
+
+async def _start_presentation(ws, hub, session, cmd, role) -> None:
+    """Start (or restart) the presentation after genuine preloading; every readiness item is measured."""
+    import hmac
+    from app.core.config import get_settings
+    from app.database.connection import check_database
+    from app.presentation import director
+    from app.prediction.service import summary
+    from app.sessions.manager import MissionSession
+    from app.simulation.scenarios import SCENARIOS
+    base = {"command_id": cmd.command_id, "type": cmd.type}
+    if cmd.command_id in session._processed:
+        await hub.send(ws, session, "COMMAND_ACK", {**base, "duplicate": True})
+        return
+    reason = None
+    if role != "ground_station":
+        reason = "START_PRESENTATION requires the ground-station operator role"
+    elif not hmac.compare_digest(str(cmd.payload.get("operator_token", "")), get_settings().vyoma_operator_token):
+        reason = "operator authorisation failed (invalid operator token)"
+    if reason:
+        session.log("COMMAND_REJECTED", f"START_PRESENTATION rejected: {reason}", command_id=cmd.command_id, role=role)
+        await hub.send(ws, session, "COMMAND_REJECTED", {**base, "reason": reason})
+        await flush_events(hub, session)
+        return
+    session._processed[cmd.command_id] = (True, {**base})
+    await hub.send(ws, session, "COMMAND_ACK", {**base, "status": "preparing"})
+    checks, pred, note = [], None, None
+
+    def add(check, status, detail, t0):
+        checks.append({"check": check, "status": status, "detail": detail, "ms": round((time.perf_counter() - t0) * 1000, 1)})
+
+    t0 = time.perf_counter()
+    svc = ws.app.state.predictions
+    if svc.status == "ok":
+        try:
+            eid, why = await svc.demo_event(director.DEMO_HORIZON_DAYS)
+            add("demo_event", "ok" if eid is not None else "warn", f"CDM event {eid}: {why}", t0)
+            t0 = time.perf_counter()
+            if eid is not None:
+                res = await svc.predict(eid, director.DEMO_HORIZON_DAYS)  # genuine inference = warm-up
+                pred = {**summary(res), "selection": why}
+                add("inference_warmup", "ok", f"{res['model_version']} on event {eid} (48-h gate)", t0)
+        except Exception as exc:  # never hide: fall back, labelled
+            add("inference_warmup", "fail", f"{type(exc).__name__}: {exc}", t0)
+    else:
+        add("models", "warn", f"models {svc.status}: {svc.detail}", t0)
+    if pred is None:
+        note = "Fallback: no model output available — the decision uses the physical screening only."
+    t0 = time.perf_counter()
+    for sid in SCENARIOS:  # preload + verify every demonstration scenario on an independent session
+        MissionSession(f"pre-{sid}").load_scenario(sid)
+    add("scenarios", "ok", f"{len(SCENARIOS)} synthetic scenarios loaded; baseline trajectories and conjunctions computed", t0)
+    t0 = time.perf_counter()
+    dry = MissionSession("pre-twin")
+    dry.load_scenario("SYN-A")
+    c = dry._simulate(director.BURN_LEAD_S, director.CANDIDATE_B_TRIALS[0])
+    add("candidate_dry_run", "ok" if c["status"] == "validated" else "warn",
+        f"digital twin dry run: miss {c['original']['miss_km']:.3f} -> {c['revised']['miss_km']:.3f} km ({c['status']})", t0)
+    t0 = time.perf_counter()
+    db = await check_database()
+    add("database", "ok" if db.get("status") == "ok" else "warn", f"{db.get('status')}: {db.get('detail') or 'optional for the demo'}", t0)
+    pres = session.presence()
+    checks.append({"check": "clients", "status": "ok" if pres.get("simulator") and pres.get("ground_station") else "warn",
+                   "detail": f"simulator x{pres.get('simulator', 0)}, ground station x{pres.get('ground_station', 0)}"
+                             " (textures and models preload in the simulator browser)", "ms": 0.0})
+    for kind, payload in director.start(session, {"readiness": checks, "prediction": pred, "prediction_note": note}):
+        await hub.broadcast(session, kind, payload)
+    await flush_events(hub, session)
+
+
+@router.websocket("/ws/mission/{session_id}")
+async def mission_ws(websocket: WebSocket, session_id: str, role: str = "observer"):
+    manager = websocket.app.state.sessions
+    hub: Hub = websocket.app.state.hub
+    session = manager.get(session_id)
+    await websocket.accept()
+    if session is None or role not in VALID_ROLES:
+        await websocket.send_text(json.dumps({"type": "ERROR", "payload": {"reason": "unknown session or role"}}))
+        await websocket.close(code=4404)
+        return
+
+    client = manager.add_client(session, role)  # type: ignore[arg-type]
+    hub.connections.setdefault(session_id, {})[client.client_id] = websocket
+    if role in ("simulator", "ground_station"):
+        session.log("CLIENT_CONNECTED", f"{role.replace('_', ' ')} connected", client_id=client.client_id)
+    log.info("client joined", extra={"ctx": {"client": client.client_id, "role": role}})
+    await hub.send(websocket, session, "SESSION_SNAPSHOT", {**session.snapshot(), "client_id": client.client_id, "role": role})
+    await hub.broadcast(session, "CLIENT_PRESENCE", session.presence())
+
+    try:
+        while True:
+            raw = await websocket.receive_text()
+            try:
+                msg = json.loads(raw)
+            except json.JSONDecodeError:
+                await hub.send(websocket, session, "ERROR", {"reason": "invalid JSON"})
+                continue
+            if msg.get("type") == "HEARTBEAT":
+                await hub.send(websocket, session, "HEARTBEAT", {"client_ts": msg.get("client_ts")})
+                continue
+            if msg.get("type") == "REQUEST_SNAPSHOT":  # explicit resync after stale/gap detection
+                await hub.send(websocket, session, "SESSION_SNAPSHOT", {**session.snapshot(), "client_id": client.client_id, "role": role})
+                continue
+            try:
+                cmd = Command.model_validate(msg)
+            except ValidationError as exc:
+                await hub.send(websocket, session, "COMMAND_REJECTED", {
+                    "command_id": msg.get("command_id"), "type": msg.get("type"),
+                    "reason": "invalid command: " + "; ".join(e["msg"] for e in exc.errors()[:3])})
+                continue
+            if cmd.type == "START_PRESENTATION":
+                await _start_presentation(websocket, hub, session, cmd, role)
+                continue
+            if cmd.type == "RUN_PREDICTION":
+                await _run_prediction(websocket, hub, session, cmd, role)
+                continue
+            accepted, ack, events = session.handle(cmd, role)  # type: ignore[arg-type]
+            if not accepted and not ack.get("duplicate"):
+                session.log("COMMAND_REJECTED", f"{cmd.type} rejected: {ack['reason']}", command_id=cmd.command_id, role=role)
+            await hub.send(websocket, session, "COMMAND_ACK" if accepted else "COMMAND_REJECTED", ack)
+            for kind, payload in events:
+                await hub.broadcast(session, kind, payload)
+            await flush_events(hub, session)
+    except WebSocketDisconnect:
+        pass
+    finally:
+        manager.remove_client(session, client.client_id)
+        hub.connections.get(session_id, {}).pop(client.client_id, None)
+        if role in ("simulator", "ground_station"):
+            session.log("CLIENT_DISCONNECTED", f"{role.replace('_', ' ')} disconnected", client_id=client.client_id)
+        log.info("client left", extra={"ctx": {"client": client.client_id}})
+        await hub.broadcast(session, "CLIENT_PRESENCE", session.presence())
