@@ -131,10 +131,11 @@ export interface LiveScreening {
   events: { norad_id: number; name: string; class: string; tca_utc: string; miss_km: number; element_ages_days: number[] }[];
 }
 export interface InspectPair {
+  arc_a?: Vec3[]; arc_b?: Vec3[];
   a: number; b: number; name_a: string; name_b: string; tca_utc: string; miss_km: number; rel_speed_km_s: number;
   r_a_tca_km: Vec3; r_b_tca_km: Vec3; current_distance_km: number; window_hours: number;
 }
-export interface LiveInspect { norad_ids: number[]; pairs: InspectPair[]; computed_utc: string; method: string; disclaimer: string; seconds: number }
+export interface LiveInspect { tracks?: Record<string, Vec3[]>; norad_ids: number[]; pairs: InspectPair[]; computed_utc: string; method: string; disclaimer: string; seconds: number }
 export interface WhatIfOutcome { miss_km: number; tca_utc: string; r_a_tca_km: Vec3; r_b_tca_km: Vec3 }
 export interface LiveWhatIf {
   id: string; primary: number; secondary: number; name_primary: string; name_secondary: string; burn_utc: string;

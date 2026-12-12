@@ -1,15 +1,18 @@
+import { selection } from "../simulation/catalogue";
+import { CatalogueOverlay, InspectionPaths } from "./CatalogueOverlay";
+import { MarkerMotion } from "../simulation/display";
 // Live-monitoring layer for the Space Simulator (God's Eye View integration).
 // All positions are the server's SGP4 estimates (1 Hz, identical on every laptop). Between samples each object is
-// dead-reckoned with its own state vector (two-body, <= 2 s) — interpolation only, never a new state.
+// dead-reckoned with its own state vector (two-body, <= 30 s) — interpolation only, never a new state.
 // Rendering: every object is a round marker with a FIXED on-screen size (one draw call), colour = class. Markers are
-// symbols, not to scale. The selected object gets its orbit and, within 3 km of the camera, its model at true size.
+// symbols, not to scale. The selected object gets its orbit and, its velocity-aligned model at a fixed display size.
 import { Suspense, useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import { eciDirToScene, eciToScene, M_PER_UNIT, propagate } from "../simulation/orbit";
 import { markerMaterial } from "./markers";
-import { ClickSelect, GroundTrack, InspectLayer, LocalArc, OrbitRing, ProximityLines } from "./LiveExtras";
+import { ClickSelect, GroundTrack, InspectLayer, LocalArc, OrbitRing } from "./LiveExtras";
 import type { MissionState, Vec3 } from "../types/mission";
 
 export const LIVE_KEY = "LIVE"; // key of the selected live object in the scene's per-frame state map
@@ -25,7 +28,7 @@ export function frameNow(): number {
 /** State of catalogue index i, dead-reckoned from the last authoritative sample. */
 export function liveObjectState(m: MissionState, i: number, now = frameNow()): { r: Vec3; v: Vec3 } | null {
   const p = m.live?.payload;
-  if (!p) return null;
+  if (!p || p.catalogue_version !== m.session?.live?.catalogue_version) return null;
   const r = [p.r_km[3 * i], p.r_km[3 * i + 1], p.r_km[3 * i + 2]];
   const v = [p.v_km_s[3 * i], p.v_km_s[3 * i + 1], p.v_km_s[3 * i + 2]];
   if (r.some((x) => x == null) || v.some((x) => x == null)) return null;
@@ -34,18 +37,14 @@ export function liveObjectState(m: MissionState, i: number, now = frameNow()): {
   return { r: rr, v: vv };
 }
 
-const _p = new THREE.Vector3(), _w = new THREE.Vector3();
-const MIN_PX = 56, MAX_SCALE = 20000;
-/** Enlargement that keeps a model of physical size `sizeM` at least MIN_PX tall at distance `dist` (scene units). */
-function modelScale(dist: number, cam: THREE.PerspectiveCamera, sizeM: number): number {
-  const h = typeof window !== "undefined" ? window.innerHeight : 900;
-  const px = (sizeM / M_PER_UNIT) / (2 * dist * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)) * h;
-  return px >= MIN_PX ? 1 : MIN_PX / px;
-}
-const DOT_PX = 6, SELECTED_PX = 12;
-const MU = 398600.4418; // km^3/s^2
 
-export function LiveLayer({ mission, root, scaleRef }: {
+// Scale by optical depth, not Euclidean range. Off-centre targets retain the same angular size.
+const MODEL_PX=76;
+const DOT_PX = 5.5, SELECTED_PX = 10;
+
+
+export function LiveLayer({ mission, root, scaleRef, layer, mode }: {
+  layer: MutableRefObject<HTMLDivElement | null>; mode: string;
   mission: MutableRefObject<MissionState>; root: MutableRefObject<THREE.Group | null>; scaleRef: MutableRefObject<number>;
 }) {
   const ms = mission.current;
@@ -54,7 +53,9 @@ export function LiveLayer({ mission, root, scaleRef }: {
   const selected = ms.session?.live?.selected ?? null;
   const selIdx = useMemo(() => entries.findIndex((e) => e.norad_id === selected), [entries, selected]);
   const selEntry = selIdx >= 0 ? entries[selIdx] : null;
-  const selSizeM = selected === 25544 ? 110 : selEntry && selEntry.class === "debris" && !/R\/B|ROCKET/i.test(selEntry.name) ? 1.2 : 11;
+  const debris = selEntry?.class === "debris";
+  const multi = !!ms.session?.live?.inspect?.norad_ids.length;
+  const ids = selection(ms.session?.live);
   // ONE Points object for the whole catalogue (one draw call): fixed-size round markers, colour = class.
   const points = useMemo(() => {
     const n = Math.max(1, entries.length);
@@ -66,7 +67,9 @@ export function LiveLayer({ mission, root, scaleRef }: {
     pts.frustumCulled = false;
     return pts;
   }, [entries.length]);
-  const selGroup = useRef<THREE.Group>(null);
+  const motion = useMemo(() => new MarkerMotion(entries.length), [entries.length]);
+  const lastSizes = useRef<number[] | null>(null);
+
 
   // screening hits (red) and stale element sets (dimmed) — God's Eye View-style data-quality styling
   const flagged = useMemo(() => new Set((ms.session?.live?.screening?.events ?? []).map((e) => e.norad_id)), [ms.session?.live?.screening]);
@@ -77,7 +80,7 @@ export function LiveLayer({ mission, root, scaleRef }: {
     const col = points.geometry.getAttribute("color") as THREE.BufferAttribute;
     const c = new THREE.Color();
     entries.forEach((e, i) => {
-      c.set(i === selIdx ? "#ffffff" : inspected.has(e.norad_id) ? "#ff4fd8" : flagged.has(e.norad_id) ? "#ff3b30" : colors[e.class] ?? "#9aa3b8");
+      c.set(e.class === "debris" ? "#ff505d" : i === selIdx ? "#ffffff" : inspected.has(e.norad_id) ? "#ff4fd8" : flagged.has(e.norad_id) ? "#ff3b30" : colors[e.class] ?? "#9aa3b8");
       if (e.freshness === "stale" && i !== selIdx) c.multiplyScalar(0.45);
       col.setXYZ(i, c.r, c.g, c.b);
     });
@@ -88,72 +91,101 @@ export function LiveLayer({ mission, root, scaleRef }: {
     const m = mission.current, p = m.live?.payload;
     const pos = points.geometry.getAttribute("position") as THREE.BufferAttribute;
     const size = points.geometry.getAttribute("size") as THREE.BufferAttribute;
-    if (!p || p.catalogue_version !== m.session?.live?.catalogue_version) { points.geometry.setDrawRange(0, 0); return; }
-    const n = Math.min(entries.length, p.r_km.length / 3);
-    const dt = Math.min(30, (frameNow() - (m.live?.receivedAt ?? 0)) / 1000); // keep moving if a sample is late (no freeze-then-jump)
-    for (let i = 0; i < n; i++) {
-      const x = p.r_km[3 * i], y = p.r_km[3 * i + 1], z = p.r_km[3 * i + 2];
-      if (x == null || y == null || z == null) { size.setX(i, 0); continue; } // SGP4 failed for this object: not drawn
-      const vx = p.v_km_s[3 * i] ?? 0, vy = p.v_km_s[3 * i + 1] ?? 0, vz = p.v_km_s[3 * i + 2] ?? 0;
-      // Third-order Taylor dead reckoning between 1 Hz samples (God's Eye View motion.js model):
-      // r + v t + a t^2/2 + j t^3/6 with two-body a = -mu r/|r|^3 and jerk j = -mu (v/|r|^3 - 3 (r.v) r/|r|^5).
-      // Interpolation only: the server's SGP4 sample stays authoritative.
-      const r2 = x * x + y * y + z * z, r1 = Math.sqrt(r2), k = -MU / (r2 * r1), rv = (3 * (x * vx + y * vy + z * vz)) / r2;
-      const h = 0.5 * dt * dt, s6 = (h * dt) / 3;
-      const sc = eciToScene([
-        x + vx * dt + k * x * h + k * (vx - rv * x) * s6,
-        y + vy * dt + k * y * h + k * (vy - rv * y) * s6,
-        z + vz * dt + k * z * h + k * (vz - rv * z) * s6,
-      ]);
-      pos.setXYZ(i, sc[0], sc[1], sc[2]);
-      size.setX(i, baseSize[i] ?? DOT_PX);
+    if (!p || p.catalogue_version !== m.session?.live?.catalogue_version) {
+      points.geometry.setDrawRange(0, 0);
+
+      return;
     }
-    // hand the selected object over to its true-size model when the camera is close enough to see it
-    if (selIdx >= 0 && selGroup.current) {
-      _p.set(pos.getX(selIdx), pos.getY(selIdx), pos.getZ(selIdx));
-      const off = root.current?.position;
-      // the model replaces the dot while it is drawn at least MIN_PX tall (see modelScale); beyond that the dot returns
-      if (off && modelScale(_w.copy(_p).add(off).distanceTo(camera.position), camera as THREE.PerspectiveCamera, selSizeM) < MAX_SCALE) size.setX(selIdx, 0);
+    const changed = motion.prepare(p);
+    const n = motion.count;
+    const dt = Math.min(30, (frameNow() - (m.live?.receivedAt ?? 0)) / 1000);
+    motion.render(dt, pos.array as Float32Array);
+    if (changed || lastSizes.current !== baseSize) {
+      for (let i = 0; i < n; i++) size.setX(i, motion.valid(i) ? baseSize[i] : 0);
+      lastSizes.current = baseSize;
+      size.needsUpdate = true;
     }
     points.geometry.setDrawRange(0, n);
     pos.needsUpdate = true;
-    size.needsUpdate = true;
-    const sg = selGroup.current;
-    if (sg && selIdx >= 0) {
-      const st = liveObjectState(m, selIdx);
-      sg.visible = !!st;
-      if (st) {
-        const r = new THREE.Vector3(...eciToScene(st.r)), v = new THREE.Vector3(...eciDirToScene(st.v)).normalize();
-        sg.position.copy(r);
-        // LVLH-like attitude used by the ISS: x (model truss) along orbit normal, y along velocity, z zenith
-        const zen = r.clone().normalize(), h = new THREE.Vector3().crossVectors(zen, v).normalize(), yv = new THREE.Vector3().crossVectors(zen, h).normalize().negate();
-        sg.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(h, yv, zen));
-        // God's Eye View / Cesium-style minimumPixelSize: true size up close; when zoomed out the model is enlarged just
-        // enough to stay MIN_PX tall (labelled "not to scale" on the HUD), up to MAX_SCALE, after which the dot takes over.
-        const dist = r.clone().add(root.current?.position ?? new THREE.Vector3()).distanceTo(camera.position);
-        const k = modelScale(dist, camera as THREE.PerspectiveCamera, selSizeM);
-        sg.scale.setScalar((scaleRef.current * Math.min(k, MAX_SCALE)) / M_PER_UNIT);
-        (window as any).__vyomaModelScale = k;
-      }
-    } else if (sg) sg.visible = false;
   });
-
-  const isIss = selected === 25544;
+  useEffect(() => () => { points.geometry.dispose(); points.material.dispose(); }, [points]);
   const selState = () => (selIdx >= 0 ? liveObjectState(mission.current, selIdx) : null);
   return (
     <group>
       <primitive object={points} />
-      <OrbitRing mission={mission} root={root} />
-      <GroundTrack mission={mission} selState={selState} />
-      <LocalArc selState={selState} />
-      <ProximityLines mission={mission} selState={selState} index={index} positions={() => points.geometry.getAttribute("position") as THREE.BufferAttribute} />
-      <InspectLayer mission={mission} index={index} positions={() => points.geometry.getAttribute("position") as THREE.BufferAttribute} />
-      <ClickSelect mission={mission} root={root} positions={() => points.geometry.getAttribute("position") as THREE.BufferAttribute} />
-      <group ref={selGroup} visible={false}>
-        {selIdx >= 0 && (isIss ? <IssModel mission={mission} /> : <Suspense fallback={null}><CatalogueModel entry={entries[selIdx]} /></Suspense>)}
-      </group>
+      <CatalogueOverlay layer={layer} mode={mode} root={root} mission={mission} points={points} index={index} />
+      <InspectionPaths mission={mission} index={index} mode={mode} />
+      {selIdx>=0 && !debris && !multi && <>
+        <OrbitRing mission={mission} root={root} />
+
+      </>}
+      {selIdx>=0 && !debris && !multi && <LocalArc key={String(selected)} selState={selState} />}
+      {selIdx>=0 && !debris && <GroundTrack key={"foot-"+selected} mission={mission} selState={selState} multi={multi} />}
+      <InspectLayer mission={mission} mode={mode} />
+      <ClickSelect mode={mode} mission={mission} root={root} positions={() => points.geometry.getAttribute("position") as THREE.BufferAttribute} />
+      {ids.map(id => {
+        const i = index.get(id);
+        if (i == null || entries[i].class === "debris") return null;
+        return <SelectedModel key={id} mission={mission} i={i} entry={entries[i]} root={root}
+          points={points} active={id === selected} scaleRef={scaleRef} />;
+      })}
     </group>
   );
+}
+
+function SelectedModel({ mission, i, entry, root, points, active, scaleRef }: {
+  mission: MutableRefObject<MissionState>; i: number; entry: {norad_id:number; name:string; class:string};
+  root: MutableRefObject<THREE.Group | null>; points: THREE.Points; active: boolean; scaleRef: MutableRefObject<number>;
+}) {
+  const group = useRef<THREE.Group>(null);
+  const iss = entry.norad_id === 25544;
+  const basis = useMemo(() => new THREE.Matrix4(), []);
+  const corners=useRef<THREE.Vector3[]>([]);
+  const screen=useMemo(()=>new THREE.Vector3(),[]);
+  useFrame(({camera,size:viewport}) => {
+    const g = group.current;
+    if (!g) return;
+    const st = liveObjectState(mission.current,i);
+    g.visible = !!st;
+    if (!st || !root.current) return;
+    g.position.set(...eciToScene(st.r));
+    const z = g.position.clone().normalize();
+    const x = new THREE.Vector3().crossVectors(new THREE.Vector3(...eciDirToScene(st.v)),z).normalize();
+    const y = new THREE.Vector3().crossVectors(z,x).normalize();
+    g.quaternion.setFromRotationMatrix(basis.makeBasis(x,y,z));
+    const depth=-g.position.clone().add(root.current.position).applyMatrix4(camera.matrixWorldInverse).z;
+    if(depth<=0){g.visible=false;return;}
+    const units=2*depth*MODEL_PX/(viewport.height*camera.projectionMatrix.elements[5]);
+    // Cache mesh bounds in the model frame. Measuring their projection also
+    // compensates for the wings turning edge-on as the camera orbits.
+    if(!corners.current.length && g.children.length) {
+      g.updateWorldMatrix(true,true);
+      const inverse=g.matrixWorld.clone().invert();
+      g.traverse(node=>{
+        if(!(node instanceof THREE.Mesh)) return;
+        if(!node.geometry.boundingBox) node.geometry.computeBoundingBox();
+        const box=node.geometry.boundingBox;
+        if(!box) return;
+        const local=inverse.clone().multiply(node.matrixWorld);
+        for(const x of [box.min.x,box.max.x]) for(const y of [box.min.y,box.max.y]) for(const z of [box.min.z,box.max.z])
+          corners.current.push(new THREE.Vector3(x,y,z).applyMatrix4(local));
+      });
+    }
+    let radius=0;
+    const view=basis.premultiply(camera.matrixWorldInverse);
+    for(const corner of corners.current){
+      screen.copy(corner).applyMatrix4(view);
+      radius=Math.max(radius,Math.hypot(screen.x-view.elements[12],screen.y-view.elements[13]));
+    }
+    const k=units*M_PER_UNIT/(radius>0?radius*2:iss?110:11);
+    g.scale.setScalar(k * scaleRef.current / M_PER_UNIT);
+    if (active) (window as any).__vyomaModelScale = k;
+    const size = points.geometry.getAttribute("size");
+    if (size.getX(i) && g.children.length) { size.setX(i,0); size.needsUpdate = true; }
+  });
+  return <group ref={group}>
+    <Suspense fallback={null}>{iss ? <IssModel mission={mission} /> : <CatalogueModel entry={entry} />}</Suspense>
+  </group>;
 }
 
 // Model axes inside the selection group (x = orbit normal, y = velocity, z = zenith): the Blender assets use
@@ -173,8 +205,26 @@ function CatalogueModel({ entry }: { entry: { name: string; class: string } }) {
 
 function GlbModel({ url }: { url: string }) {
   const { scene } = useGLTF(url);
-  const obj = useMemo(() => scene.clone(true), [scene]);
-  return <group quaternion={GLB_BASIS}><primitive object={obj} /></group>;
+  // Keep the Blender textures and reflectance, with a small fill for dark-side inspection.
+  const obj = useMemo(() => {
+    const clone = scene.clone(true);
+    const materials = new Map<THREE.MeshStandardMaterial, THREE.MeshStandardMaterial>();
+    clone.traverse(node => {
+      if (!(node instanceof THREE.Mesh) || !node.material?.isMeshStandardMaterial) return;
+      const source = node.material as THREE.MeshStandardMaterial;
+      if (!materials.has(source)) {
+        const mat = source.clone();
+        mat.emissive.copy(source.color).multiplyScalar(0.27).add(new THREE.Color(0.028,0.041,0.075));
+        mat.emissiveMap = source.map;
+        mat.envMapIntensity = 1.8;
+        materials.set(source,mat);
+      }
+      node.material = materials.get(source)!;
+    });
+    return { clone, materials };
+  },[scene]);
+  useEffect(()=>()=>obj.materials.forEach(mat=>mat.dispose()),[obj]);
+  return <group quaternion={GLB_BASIS}><primitive object={obj.clone} /></group>;
 }
 
 // ------------------------------------------------------------------ procedural ISS (original VYOMA model)

@@ -1,3 +1,4 @@
+import { initialCatalogue } from "../simulation/groundPaths";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import type { DecisionState,
@@ -61,12 +62,21 @@ export function MissionProvider({ children }: { children: ReactNode }) {
     let hb: ReturnType<typeof setInterval> | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let disposed = false;
+    // Only this new simulator view starts empty. Do not reset another client's mission.
+    let selectedHere = role !== "simulator";
+    let inspectedHere = selectedHere;
+    const visibleCatalogue = (live: SessionSnapshot["live"]) => {
+      if (!live || role !== "simulator") return live;
+      const visible = selectedHere ? live : initialCatalogue(live);
+      return {...visible,inspect:inspectedHere ? live.inspect : null,whatif:inspectedHere ? live.whatif : null};
+    };
     let lastSeq = 0;
     let acked = -1; // last session revision acknowledged to the server (Mission Link)
     let lastRttMs: number | null = null;
     let lastClockOffsetMs: number | null = null;
 
     const applySnapshot = (snap: SessionSnapshot, msg: ServerEvent) => {
+      snap = {...snap,live:visibleCatalogue(snap.live)};
       genRef.current = snap.generation;
       lastSeq = msg.seq ?? lastSeq;
       setState((s) => ({
@@ -124,6 +134,11 @@ export function MissionProvider({ children }: { children: ReactNode }) {
           ws.send(JSON.stringify({ type: "REQUEST_SNAPSHOT" })); // we missed a timeline change: resync
           return;
         }
+        if (msg.type === "LIVE_SELECTED") selectedHere = true;
+        if (msg.type === "LIVE_INSPECT") inspectedHere = true;
+        if (msg.type === "MODE_CHANGED" && role === "simulator") selectedHere = inspectedHere = false;
+        const incomingLive = msg.type === "MODE_CHANGED" ? visibleCatalogue(msg.payload.live)
+          : msg.type === "LIVE_CATALOGUE" ? visibleCatalogue(msg.payload) : undefined;
         if (msg.type === "COMMAND_ACK" || msg.type === "COMMAND_REJECTED") {
           const p = msg.payload as { command_id: string; reason?: string; duplicate?: boolean };
           const entry = pending.current.get(p.command_id);
@@ -151,9 +166,9 @@ export function MissionProvider({ children }: { children: ReactNode }) {
               return s.session ? { ...next, session: { ...s.session, ...(msg.payload as DecisionState), revision: msg.revision ?? s.session.revision } } : next;
             case "MODE_CHANGED":
               return s.session ? { ...next, clock: msg.payload.clock ?? s.clock, live: msg.payload.operating_mode === "simulation" ? null : s.live,
-                session: { ...s.session, operating_mode: msg.payload.operating_mode, live: msg.payload.live } } : next;
+                session: { ...s.session, operating_mode: msg.payload.operating_mode, live: incomingLive } } : next;
             case "LIVE_CATALOGUE":
-              return s.session ? { ...next, session: { ...s.session, live: msg.payload } } : next;
+              return s.session ? { ...next, session: { ...s.session, live: incomingLive } } : next;
             case "LIVE_SELECTED":
               return s.session ? { ...next, session: { ...s.session, live: { ...(s.session.live ?? { available: true }), ...msg.payload } } } : next;
             case "LIVE_STATE":
