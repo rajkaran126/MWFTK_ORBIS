@@ -160,7 +160,7 @@ export function SpaceSimulator() {
         )}
         {overlays.uncertainty && <div className="hud-note">Uncertainty regions are not drawn. Scenarios A and B carry synthetic covariance used only for the collision-probability calculation; Scenario C has none. No schematic ellipsoid is shown to avoid implying more than the data supports.</div>}
         <div className="hud-note">
-          {scale <= 1 ? "Spacecraft at true physical size." : `Spacecraft enlarged ×${scale.toLocaleString()} — not to scale.`}{mode === "free" ? " Scale adapts to viewing distance." : ""}
+          {scale <= 1 ? "Models at true physical size. Objects too far away to see are shown as fixed-size round markers (symbols, not to scale)." : `Spacecraft enlarged ×${scale.toLocaleString()} — not to scale.`}
           {" "}Earth: {tex === null ? "loading…" : tex.day ? "textured" : "procedural (Earth textures not installed)"} ·
           attitude assumed velocity-aligned · two-body orbits from server ·
           Sky: {sky === null ? "loading…" : sky ? "NASA SVS Deep Star Maps 2020 (Gaia DR2), true J2000 star positions" : "procedural starfield (star map not installed)"} ·
@@ -190,7 +190,7 @@ function TwinHud() {
       <b>Digital twin</b> · <span className="ok">{n("validated")} validated</span> · <span className="bad">{n("rejected_by_validation")} rejected</span>
       {approved && <div className="mono">Approved {approved.candidate_id}: simulated burn at {formatSimTime(approved.manoeuvre_time_s)}</div>}
       {last && <div className="mono">Executed {last.candidate_id}: miss {last.miss_before_km.toFixed(3)} → {last.miss_after_km.toFixed(3)} km</div>}
-      <div className="hud-hint">Dashed: hypothetical candidates (cyan valid · red rejected · bright cyan approved); original orbit in purple. Visible when objects are enlarged.</div>
+      <div className="hud-hint">Dashed: hypothetical candidates (cyan valid · red rejected · bright cyan approved); original orbit in purple. Orbit lines appear when the camera is more than 20 km from the focus.</div>
     </div>
   );
 }
@@ -225,6 +225,12 @@ function LiveHud() {
   return (
     <section className="hud hud-bl" aria-label="Live selection">
       <div className="mono small">{utc ? `${utc.toISOString().slice(0, 19).replace("T", " ")} UTC` : "waiting for live state…"} · catalogue {live?.catalogue_version ?? "—"} · {live?.objects ?? 0} objects</div>
+      <div className="live-legend" aria-label="Marker legend">
+        {Object.entries(live?.classes ?? {}).map(([k, n]) => (
+          <span key={k}><i style={{ background: live?.class_colors?.[k] ?? "#999" }} />{CLASS_NAMES[k] ?? k} {n}</span>))}
+      </div>
+      <div className="small muted-hud">Each dot is one real object from the public CelesTrak catalogue at its SGP4-estimated position. Dots are symbols with a fixed on-screen size;
+        the selected object is drawn as a model at true size when the camera is within 3 km. Dots behind the Earth are hidden.</div>
       {!e ? <div className="small">Select a spacecraft on the ground station (Live Monitoring), then press 9 to follow it.</div> : (
         <>
           <div><b>{e.name}</b> <span className="mono">NORAD {e.norad_id}</span> · {e.class}</div>
@@ -237,3 +243,8 @@ function LiveHud() {
     </section>
   );
 }
+
+const CLASS_NAMES: Record<string, string> = {
+  stations: "Crewed stations & visitors", imaging: "Earth observation / weather", nav: "Navigation (GPS etc.)", telecom: "Communications",
+  starlink: "Starlink", probes: "Science / other payloads", debris: "Rocket bodies & debris",
+};

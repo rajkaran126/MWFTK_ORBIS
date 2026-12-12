@@ -102,8 +102,10 @@ model, then executing returned calls with `POST /api/agent/tools/{name}`. The ke
 
 ## 5. GPU visualisation (Space Simulator)
 
-- **Instancing:** a single `InstancedMesh` holds every catalogue object (one draw call), coloured by class. Instance size scales with camera distance, so markers stay visible at any zoom (LOD).
+- **Markers:** a single `THREE.Points` object holds every catalogue object (one draw call). Each is a round, anti-aliased, outlined marker with a **fixed on-screen size** (6 px; 12 px when selected), coloured by class, and hidden behind the Earth (logarithmic depth). A legend in the simulator explains the colours. *(Revised after user feedback: the first version used flat octahedrons scaled with camera distance and had no legend.)*
+- **Level of detail:** models are always at true physical size and never enlarged. The selected object's marker hands over to its model within 3 km of the camera.
 - **Selected object:** orbit track (an SGP4 forecast of one orbit, computed on the server), plus a model when the camera is close. The ISS uses a procedural model (truss, 8 solar wings, radiators) articulated from ISSLive joints when telemetry is live (rate-limited to 10°/s), otherwise a **labelled nominal pose**. Other objects use a neutral generic stand-in, never a specific spacecraft's likeness.
+- **Free camera:** the focus is also locked to its target. Smoothing a moving live target left the ISS more than 1 km off-centre at the 1 km preset (found during the UI fix).
 - **Live follow:** camera mode 9 (`live_follow`) tracks the selected object. Its focus is locked to the authoritative position; smoothing a 7.7 km/s target lagged by about 100 km and cut inside the orbit (found and fixed during verification).
 - **Live orientation:** Earth rotation, Sun and Moon come from the live UTC sample.
 - **Unchanged:** the homepage, Earth environment, ground-station design and synthetic-simulation rendering. Live elements appear only in live mode.

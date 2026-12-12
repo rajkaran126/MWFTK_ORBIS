@@ -120,10 +120,11 @@ Reference frame: ECI J2000, km and km/s. Without covariance the app shows
   hypothetical; the real orbit is unchanged until an approved burn executes.
 
 *Why true-scale handling matters:* a satellite is about 10 m across and Earth is 12,742 km. The renderer uses a
-floating origin and a logarithmic depth buffer so both are visible without flicker. When the camera is far away,
-models are **enlarged** (the HUD always shows the factor, e.g. ×4,000) so you never mistake the drawing for true size.
-Orbit and candidate lines only appear when objects are enlarged (×50 or more), because at true scale a line's
-kilometre-level sampling error would sit visibly beside the spacecraft.
+floating origin and a logarithmic depth buffer so both are visible without flicker. **Models are always drawn at true
+physical size; they never grow or shrink with zoom.** An object too far away to be seen at true size (beyond about 3 km)
+is shown instead as a round marker with a fixed on-screen size: a symbol, not to scale. Orbit and candidate lines appear
+when the camera is more than 20 km from its focus. Closer than that, a line's kilometre-level sampling error would sit visibly
+beside the true-size spacecraft.
 
 ### Camera modes (keys 1–8)
 | # | Mode | Shows / why |
@@ -134,7 +135,7 @@ kilometre-level sampling error would sit visibly beside the spacecraft.
 | 4 | Conjunction inspection | frames the closest-approach point between the two objects |
 | 5 | Manoeuvre comparison | the encounter region, to compare original and candidate orbits |
 | 6 | Simulated execution | close on the primary, for the burn |
-| 7 | Free camera | you choose a target (spacecraft, secondary, Earth, closest-approach point), drag to orbit, zoom presets 30 m / 1 km / 100 km / 2,000 km / 30,000 km, models auto-enlarge with distance |
+| 7 | Free camera | you choose a target (spacecraft, secondary, Earth, closest-approach point), drag to orbit, zoom presets 30 m / 1 km / 100 km / 2,000 km / 30,000 km; models stay true size, distant objects become markers |
 | 8 | Cinematic | an automatic director cutting between 8 shots: low chase, side tracking, top-down, fly-by, solar-array close-up, Earth-limb wide, conjunction overview, orbit overview |
 
 The ground station can also *request* a camera mode on the simulator. That keeps the presenter's laptop in

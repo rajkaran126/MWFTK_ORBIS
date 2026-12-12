@@ -12,6 +12,7 @@ import { eciDirToScene, eciToScene, M_PER_UNIT, propagate } from "../simulation/
 import type { MissionState, Vec3 } from "../types/mission";
 import "./scene.css";
 import { LIVE_KEY, LiveLayer, liveObjectState } from "./LiveLayer";
+import { MODEL_VISIBLE_KM, markerMaterial } from "./markers";
 
 export type CameraMode = "global" | "network" | "follow" | "conjunction" | "comparison" | "execution" | "free" | "cinematic" | "live_follow";
 export const CAMERA_MODES: { id: CameraMode; label: string }[] = [
@@ -23,7 +24,7 @@ export const CAMERA_MODES: { id: CameraMode; label: string }[] = [
 ];
 /** Visual enlargement of spacecraft models per camera mode (1 = true physical size). */
 export const MODEL_SCALE: Record<CameraMode, number> = {
-  global: 25000, network: 25000, conjunction: 4000, comparison: 4000, follow: 1, execution: 1, free: 4000, cinematic: 1, live_follow: 1,
+  global: 1, network: 1, conjunction: 1, comparison: 1, follow: 1, execution: 1, free: 1, cinematic: 1, live_follow: 1, // models are never enlarged
 };
 
 export interface Quality { dpr: number; segments: number; stars: number; clouds: boolean; label: string }
@@ -109,18 +110,31 @@ function attitude(rScene: THREE.Vector3, vScene: THREE.Vector3, q: THREE.Quatern
   q.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
 }
 
-function Spacecraft({ id, model, live, scaleRef, label, showLabel, showVelocity, layer, earth }: {
+function Spacecraft({ id, model, live, scaleRef, label, showLabel, showVelocity, layer, earth, color }: {
   id: string; model: string; live: MutableRefObject<LiveMap>; scaleRef: MutableRefObject<number>;
-  label: string; showLabel: boolean; showVelocity: boolean; layer: LayerRef; earth: EarthRef;
+  label: string; showLabel: boolean; showVelocity: boolean; layer: LayerRef; earth: EarthRef; color: string;
 }) {
+  // fixed-size marker shown only when the true-size model is too far away to be seen
+  const marker = useMemo(() => {
+    const geo = new THREE.BufferGeometry();
+    const c = new THREE.Color(color);
+    geo.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0], 3));
+    geo.setAttribute("color", new THREE.Float32BufferAttribute([c.r, c.g, c.b], 3));
+    geo.setAttribute("size", new THREE.Float32BufferAttribute([10], 1));
+    const pts = new THREE.Points(geo, markerMaterial());
+    pts.frustumCulled = false;
+    return pts;
+  }, [color]);
+  const _w = useMemo(() => new THREE.Vector3(), []);
   const { scene } = useGLTF(MODEL_URL[model] ?? MODEL_URL["vyoma-primary"]);
   const obj = useMemo(() => scene.clone(true), [scene]);
   const g = useRef<THREE.Group>(null);
   const body = useRef<THREE.Group>(null);
   const arrow = useMemo(() => new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(), 1, 0x5dcaf0), []);
-  useFrame(() => {
+  useFrame(({ camera }) => {
     const s = live.current[id];
     if (!s || !g.current || !body.current) return;
+    marker.visible = g.current.getWorldPosition(_w).distanceTo(camera.position) > MODEL_VISIBLE_KM / 1000;
     const r = v3(eciToScene(s.r)), vel = v3(eciDirToScene(s.v));
     g.current.position.copy(r);
     attitude(r, vel, body.current.quaternion);
@@ -133,6 +147,7 @@ function Spacecraft({ id, model, live, scaleRef, label, showLabel, showVelocity,
   return (
     <group ref={g}>
       <group ref={body}><primitive object={obj} /></group>
+      <primitive object={marker} />
       <primitive object={arrow} />
       {showLabel && <ScreenLabel layer={layer} earth={earth} text={label} />}
     </group>
@@ -159,19 +174,18 @@ export const SHOTS: Shot[] = [
   { name: "Fly-by", dur: 6, scale: 1, focus: "primary", offset: (u, f) => comb(f, (70 - 140 * u) * M, 3 * M, 11 * M) },
   { name: "Solar array close-up", dur: 6, scale: 1, focus: "primary", offset: (u, f) => comb(f, (3 - 2 * u) * M, 2.2 * M, (7.5 + u) * M) },
   // aim below the spacecraft so the Earth's limb (~23 deg below the local horizon at 550 km) is in frame
-  { name: "Earth-limb wide (enlarged ×40)", dur: 7, scale: 40, focus: "primary", offset: (u, f) => comb(f, -(2.4 - 0.4 * u) * 1e-3, 0.15e-3, 0.9e-3),
+  { name: "Earth-limb wide", dur: 7, scale: 1, focus: "primary", offset: (u, f) => comb(f, -(2.4 - 0.4 * u) * 1e-3, 0.15e-3, 0.9e-3),
     look: (_u, f) => comb(f, 0, -0.45e-3, 0) }, // craft ~7 deg above centre, limb ~12 deg below (42 deg FOV)
-  { name: "Conjunction overview (enlarged ×4,000)", dur: 8, scale: 4000, focus: "mid",
+  { name: "Conjunction overview", dur: 8, scale: 1, focus: "mid",
     offset: (u, f) => comb({ ...f, ...f.midFrame }, -0.8, 0.9 + 0.2 * u, 1.4) },
-  { name: "Orbit overview (enlarged ×25,000)", dur: 7, scale: 25000, focus: "primary", offset: (u, f) => comb(f, -2.4 + u, 1.6, 2.2) },
+  { name: "Orbit overview", dur: 7, scale: 1, focus: "primary", offset: (u, f) => comb(f, -2.4 + u, 1.6, 2.2) },
 ];
 const SHOT_CYCLE = SHOTS.reduce((a, s) => a + s.dur, 0);
 
-/** Free camera: orbit/pan/zoom around a chosen target that is followed through the floating origin; model scale
- *  adapts to viewing distance so spacecraft stay visible far away and are true size close up. */
-function freeScale(distUnits: number, target: FreeTarget) {
-  if (target === "earth") return 25000;
-  return Math.min(25000, Math.max(1, (distUnits / M) / 400)); // ~true size within ~400 m, enlarged beyond
+/** Free camera: orbit/pan/zoom around a chosen target that is followed through the floating origin. Models stay at
+ *  true physical size at every distance; distant objects are represented by fixed-size markers instead. */
+function freeScale(_distUnits: number, _target: FreeTarget) {
+  return 1;
 }
 
 export const FREE_ZOOM_PRESETS_KM = [0.03, 1, 100, 2000, 30000];
@@ -264,7 +278,7 @@ function CameraRig({ mode, freeTarget, freeZoom, live, mission, focusRef, scaleR
       scaleRef.current = targetScale;
     } else {
       // free mode follows its target tightly so the orbit centre does not lag a fast-moving spacecraft
-      focusRef.current.lerp(focus, mode === "free" ? 1 - Math.exp(-dt * 12) : mode === "cinematic" || mode === "live_follow" ? 1 : k); // live: lock onto the authoritative position (7.7 km/s targets)
+      focusRef.current.lerp(focus, mode === "free" || mode === "cinematic" || mode === "live_follow" ? 1 : k); // free / live: lock onto the target (smoothing a 7.7 km/s target lags it by kilometres)
       scaleRef.current += (targetScale - scaleRef.current) * (mode === "free" ? 1 - Math.exp(-dt * 6) : k);
     }
     if (root.current) root.current.position.copy(focusRef.current).negate(); // floating origin
@@ -402,6 +416,7 @@ const World = memo(function World({ missionRef, mode, freeTarget, freeZoom, qual
         <Suspense fallback={null}>
           {meta.map((o) => (
             <Spacecraft key={o.object_id} id={o.object_id} model={o.model} live={live} scaleRef={scaleRef}
+              color={o.role === "primary" ? COLORS.primary : COLORS.secondary}
               label={o.name} showLabel={overlays.labels} showVelocity={overlays.velocity} layer={layer} earth={root} />
           ))}
         </Suspense>
@@ -461,11 +476,12 @@ function ThrusterEffect({ live, scaleRef, primary, manoeuvres }: {
   );
 }
 
-/** Orbit polylines are only meaningful when objects are drawn enlarged; at true scale their ~km chord error
+/** Orbit polylines (180 samples per orbit, ~1 km chord error) are shown when the camera is more than 20 km from the
+ *  focus; closer than that the sampling error would sit visibly beside a true-size spacecraft.
  *  would sit visibly beside the spacecraft, so they are hidden below ×50. */
-function TrajVisibility({ scaleRef, children }: { scaleRef: MutableRefObject<number>; children: React.ReactNode }) {
+function TrajVisibility({ children }: { scaleRef?: MutableRefObject<number>; children: React.ReactNode }) {
   const g = useRef<THREE.Group>(null);
-  useFrame(() => { if (g.current) g.current.visible = scaleRef.current > 50; });
+  useFrame(({ camera }) => { if (g.current) g.current.visible = camera.position.length() > 0.02; }); // 20 km (floating origin: camera is relative to focus)
   return <group ref={g}>{children}</group>;
 }
 

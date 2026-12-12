@@ -1,14 +1,14 @@
 // Live-monitoring layer for the Space Simulator (God's Eye View integration).
 // All positions are the server's SGP4 estimates (1 Hz, identical on every laptop). Between samples each object is
 // dead-reckoned with its own state vector (two-body, <= 2 s) — interpolation only, never a new state.
-// Rendering: ONE InstancedMesh for the whole catalogue (one draw call), per-instance colour by class and a
-// distance-based size so markers stay visible at any zoom (LOD); the selected object additionally gets its orbit,
-// a label and a model when the camera is close.
+// Rendering: every object is a round marker with a FIXED on-screen size (one draw call), colour = class. Markers are
+// symbols, not to scale. The selected object gets its orbit and, within 3 km of the camera, its model at true size.
 import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Line } from "@react-three/drei";
 import * as THREE from "three";
 import { eciDirToScene, eciToScene, M_PER_UNIT, propagate } from "../simulation/orbit";
+import { MODEL_VISIBLE_KM, markerMaterial } from "./markers";
 import type { MissionState, Vec3 } from "../types/mission";
 
 export const LIVE_KEY = "LIVE"; // key of the selected live object in the scene's per-frame state map
@@ -25,7 +25,8 @@ export function liveObjectState(m: MissionState, i: number, now = performance.no
   return { r: rr, v: vv };
 }
 
-const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _c = new THREE.Vector3();
+const _p = new THREE.Vector3(), _w = new THREE.Vector3();
+const DOT_PX = 6, SELECTED_PX = 12;
 
 export function LiveLayer({ mission, root, scaleRef }: {
   mission: MutableRefObject<MissionState>; root: MutableRefObject<THREE.Group | null>; scaleRef: MutableRefObject<number>;
@@ -35,45 +36,52 @@ export function LiveLayer({ mission, root, scaleRef }: {
   const colors = ms.session?.live?.class_colors ?? {};
   const selected = ms.session?.live?.selected ?? null;
   const selIdx = useMemo(() => entries.findIndex((e) => e.norad_id === selected), [entries, selected]);
-  const mesh = useRef<THREE.InstancedMesh>(null);
-  const geo = useMemo(() => new THREE.OctahedronGeometry(1, 0), []);
-  const mat = useMemo(() => new THREE.MeshBasicMaterial({ toneMapped: false }), []);
+  // ONE Points object for the whole catalogue (one draw call): fixed-size round markers, colour = class.
+  const points = useMemo(() => {
+    const n = Math.max(1, entries.length);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    geo.setAttribute("size", new THREE.BufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage));
+    const pts = new THREE.Points(geo, markerMaterial());
+    pts.frustumCulled = false;
+    return pts;
+  }, [entries.length]);
   const track = useMemo(() => (ms.session?.live?.track ?? []).map((p) => eciToScene(p as Vec3)), [ms.session?.live?.track]);
   const selGroup = useRef<THREE.Group>(null);
 
   useEffect(() => {
-    const im = mesh.current;
-    if (!im) return;
-    const col = new THREE.Color();
-    entries.forEach((e, i) => { col.set(i === selIdx ? "#ffffff" : colors[e.class] ?? "#9aa3b8"); im.setColorAt(i, col); });
-    if (im.instanceColor) im.instanceColor.needsUpdate = true;
-  }, [entries, colors, selIdx]);
+    const col = points.geometry.getAttribute("color") as THREE.BufferAttribute;
+    const c = new THREE.Color();
+    entries.forEach((e, i) => { c.set(i === selIdx ? "#ffffff" : colors[e.class] ?? "#9aa3b8"); col.setXYZ(i, c.r, c.g, c.b); });
+    col.needsUpdate = true;
+  }, [entries, colors, selIdx, points]);
 
   useFrame(({ camera }) => {
-    const im = mesh.current, m = mission.current, p = m.live?.payload;
-    if (!im || !p || p.catalogue_version !== m.session?.live?.catalogue_version) { if (im) im.count = 0; return; }
+    const m = mission.current, p = m.live?.payload;
+    const pos = points.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const size = points.geometry.getAttribute("size") as THREE.BufferAttribute;
+    if (!p || p.catalogue_version !== m.session?.live?.catalogue_version) { points.geometry.setDrawRange(0, 0); return; }
     const n = Math.min(entries.length, p.r_km.length / 3);
     const dt = Math.min(2, (performance.now() - (m.live?.receivedAt ?? 0)) / 1000);
-    const off = root.current?.position ?? _c.set(0, 0, 0); // floating origin
-    let k = 0;
     for (let i = 0; i < n; i++) {
       const x = p.r_km[3 * i], y = p.r_km[3 * i + 1], z = p.r_km[3 * i + 2];
-      if (x == null || y == null || z == null) continue;
+      if (x == null || y == null || z == null) { size.setX(i, 0); continue; } // SGP4 failed for this object: not drawn
       const vx = p.v_km_s[3 * i] ?? 0, vy = p.v_km_s[3 * i + 1] ?? 0, vz = p.v_km_s[3 * i + 2] ?? 0;
-      // linear dead reckoning for markers (<= 2 s: < 20 m error); the selected object uses two-body below
-      const s = eciToScene([x + vx * dt, y + vy * dt, z + vz * dt]);
-      _p.set(s[0], s[1], s[2]);
-      const d = _c.copy(_p).add(off).distanceTo(camera.position);
-      const size = Math.max(d * (i === selIdx ? 0.0075 : 0.0042), 2e-6);
-      _s.setScalar(size);
-      _m.compose(_p, _q, _s);
-      im.setMatrixAt(k, _m);
-      if (k !== i) { const c = new THREE.Color(); im.getColorAt(i, c); im.setColorAt(k, c); }
-      k++;
+      // linear dead reckoning between 1 Hz samples (<= 2 s: < 20 m); interpolation only, never a new state
+      const sc = eciToScene([x + vx * dt, y + vy * dt, z + vz * dt]);
+      pos.setXYZ(i, sc[0], sc[1], sc[2]);
+      size.setX(i, i === selIdx ? SELECTED_PX : DOT_PX);
     }
-    im.count = k;
-    im.instanceMatrix.needsUpdate = true;
-    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    // hand the selected object over to its true-size model when the camera is close enough to see it
+    if (selIdx >= 0 && selGroup.current) {
+      _p.set(pos.getX(selIdx), pos.getY(selIdx), pos.getZ(selIdx));
+      const off = root.current?.position;
+      if (off && _w.copy(_p).add(off).distanceTo(camera.position) < MODEL_VISIBLE_KM / 1000) size.setX(selIdx, 0);
+    }
+    points.geometry.setDrawRange(0, n);
+    pos.needsUpdate = true;
+    size.needsUpdate = true;
     const sg = selGroup.current;
     if (sg && selIdx >= 0) {
       const st = liveObjectState(m, selIdx);
@@ -84,7 +92,7 @@ export function LiveLayer({ mission, root, scaleRef }: {
         // LVLH-like attitude used by the ISS: x (model truss) along orbit normal, y along velocity, z zenith
         const zen = r.clone().normalize(), h = new THREE.Vector3().crossVectors(zen, v).normalize(), yv = new THREE.Vector3().crossVectors(zen, h).normalize().negate();
         sg.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(h, yv, zen));
-        sg.scale.setScalar(scaleRef.current / M_PER_UNIT);
+        sg.scale.setScalar(scaleRef.current / M_PER_UNIT); // scaleRef is 1: true physical size
       }
     } else if (sg) sg.visible = false;
   });
@@ -92,7 +100,7 @@ export function LiveLayer({ mission, root, scaleRef }: {
   const isIss = selected === 25544;
   return (
     <group>
-      <instancedMesh ref={mesh} args={[geo, mat, Math.max(1, entries.length)]} frustumCulled={false} />
+      <primitive object={points} />
       {track.length > 1 && <Line points={track} color="#ffffff" transparent opacity={0.55} lineWidth={1.2} />}
       <group ref={selGroup} visible={false}>
         {selIdx >= 0 && (isIss ? <IssModel mission={mission} /> : <GenericSatellite />)}
