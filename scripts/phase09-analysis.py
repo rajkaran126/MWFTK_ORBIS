@@ -58,6 +58,7 @@ def main():
         joblib.dump(nd, hd / "drift.joblib")
         _, nov_te = nd.score(te["X"])
         # confidence label of every test decision (same rule and warnings as the API), measured against the true outcome
+        pol["interval_test_coverage"] = interval_eval(te["unc"]["lo"], te["unc"]["hi"], te["y_final"])["coverage"]  # anchored range
         low = (te["n_cdm"] < MIN_CDMS) | (te["completeness"] < LOW_COMPLETENESS) | nov_te  # wide interval is not a data warning
         lab_te = CP.confidence(d_te, te["unc"]["lo"], te["unc"]["hi"], low)
         pol["confidence_test"] = CP.confidence_report(lab_te, d_te, te["y"])

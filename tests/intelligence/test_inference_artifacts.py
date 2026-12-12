@@ -24,7 +24,10 @@ def test_prediction_is_deterministic_and_gated(engine):
         assert 0.0 <= m["danger_probability_calibrated"] <= 1.0
         assert m["predicted_final_log10_risk"] is None or m["predicted_final_log10_risk"] >= C.REG_FLOOR
     u = a["uncertainty"]
-    assert u["lower_log10"] <= u["median_log10"] <= u["upper_log10"] and 0.85 <= u["measured_test_coverage"] <= 1.0
+    assert u["lower_log10"] <= u["upper_log10"] and 0.85 <= u["measured_test_coverage"] <= 1.0 and "median_log10" not in u
+    # one forecast: the range contains the risk value shown (a value at the -6.001 floor means "below 1e-6")
+    pt = a["point_forecast_log10"]
+    assert u["lower_log10"] <= pt <= u["upper_log10"] or (pt <= -6.0 and u["lower_log10"] <= pt)
     assert 0.0 <= a["data_quality"]["completeness"] <= 1.0 and set(a["shadow"]["flags"]) == set(a["models"])
     assert a["explanation"]["explains_model"] in ("B1", "H")
 

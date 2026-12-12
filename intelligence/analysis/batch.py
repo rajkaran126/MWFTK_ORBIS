@@ -59,6 +59,9 @@ def run(H: float, splits=("train", "val", "test")) -> dict:
             u = hz.card["uncertainty"]
             q = UQ.predict_quantiles(hz.quantile, X, u.get("floor", C.RISK_FLOOR))
             lo, med, hi = UQ.interval(q, u["conformal_q"], u.get("floor", C.RISK_FLOOR))
+            rm = hz.card.get("regression_model", hz.card["selected_model"])
+            if reg.get(rm) is not None:  # same range the live prediction shows: anchored on the risk value
+                lo, hi = UQ.anchor(lo, hi, reg[rm], C.REG_FLOOR)
             unc = {"lo": lo, "med": med, "hi": hi}
         out[s] = {"ids": ids, "X": X, "y_reg": rel.loc[ids, "y_reg"].to_numpy(), "y_final": rel.loc[ids, "final_risk"].to_numpy(),
                   "y": rel.loc[ids, "high_risk"].to_numpy(), "otype": rel.loc[ids, "c_object_type"].astype(str).to_numpy(),

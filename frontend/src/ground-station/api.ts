@@ -19,7 +19,7 @@ export interface Prediction {
   retrospective: { final_reported_log10_risk: number; final_cdm_time_to_tca: number; dangerous: boolean; note: string };
   representation: { risk: string; regression_floor: number; danger_probability: string };
   point_forecast_log10?: number; point_forecast_source?: string;
-  uncertainty?: { lower_log10: number; median_log10: number; upper_log10: number; nominal_coverage: number; measured_test_coverage: number; method: string; model_version: string; note: string } | null;
+  uncertainty?: { lower_log10: number; upper_log10: number; anchored_on?: string; nominal_coverage: number; measured_test_coverage: number; method: string; model_version: string; note: string } | null;
   data_quality?: { n_eligible_cdms: number; completeness: number; latest_eligible_time_to_tca_days: number; earliest_eligible_time_to_tca_days: number;
     warnings: string[]; low_confidence: boolean; novelty: { anomaly_score: number; novel: boolean; note: string } | null };
   shadow?: { flags: Record<string, boolean>; agree: boolean; flagged_by: string[]; note: string };

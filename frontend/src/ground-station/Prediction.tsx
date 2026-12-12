@@ -176,11 +176,11 @@ function UncertaintyPanel({ res }: { res: Prediction }) {
       {u && (<>
         <div className="unc-bar" aria-label="90 percent interval of the final reported log10 risk">
           <div className="unc-range" style={{ left: pct(u.lower_log10), width: `calc(${pct(u.upper_log10)} - ${pct(u.lower_log10)})` }} />
-          <div className="unc-med" style={{ left: pct(u.median_log10) }} title="median" />
+          {res.point_forecast_log10 != null && <div className="unc-med" style={{ left: pct(res.point_forecast_log10) }} title={`risk value (${res.point_forecast_source})`} />}
           <div className="unc-thr" style={{ left: pct(-6) }} title="danger threshold 1e-6" />
           <span className="unc-axis l">10<sup>-30</sup> (reported 0)</span><span className="unc-axis t" style={{ left: pct(-6) }}>10<sup>-6</sup></span><span className="unc-axis r">10<sup>0</sup></span>
         </div>
-        <p className="small"><b>90 % interval</b> of the final reported log10 risk: <span className="mono">[{u.lower_log10.toFixed(2)}, {u.upper_log10.toFixed(2)}]</span>, median <span className="mono">{u.median_log10.toFixed(2)}</span>
+        <p className="small"><b>90 % interval</b> of the final reported log10 risk: <span className="mono">[{u.lower_log10.toFixed(2)}, {u.upper_log10.toFixed(2)}]</span>, containing the risk value <span className="mono">{res.point_forecast_log10 != null ? res.point_forecast_log10.toFixed(2) : "—"}</span>{u.anchored_on ? ` (${u.anchored_on})` : ""}
           {u.lower_log10 < -6 && u.upper_log10 >= -6 ? <b className="warn-text"> — spans the danger threshold</b> : ""}.
           Measured held-out coverage {(u.measured_test_coverage * 100).toFixed(1)} % (nominal {(u.nominal_coverage * 100).toFixed(0)} %). <span className="muted">{u.note}</span></p>
       </>)}

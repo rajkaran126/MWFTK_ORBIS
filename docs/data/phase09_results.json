@@ -102,20 +102,21 @@
      }
     },
     "model": "B0",
+    "interval_test_coverage": 0.9779559118236473,
     "confidence_test": {
      "High": {
-      "n": 622,
-      "auto_decided": 622,
-      "correct_rate": 0.9935691318327974,
-      "missed_dangerous": 4,
+      "n": 571,
+      "auto_decided": 571,
+      "correct_rate": 0.9947460595446584,
+      "missed_dangerous": 3,
       "referrals": 0,
       "referrals_dangerous": 0
      },
      "Medium": {
-      "n": 8,
-      "auto_decided": 8,
-      "correct_rate": 0.125,
-      "missed_dangerous": 0,
+      "n": 59,
+      "auto_decided": 59,
+      "correct_rate": 0.864406779661017,
+      "missed_dangerous": 1,
       "referrals": 0,
       "referrals_dangerous": 0
      },
@@ -325,20 +326,21 @@
      }
     },
     "model": "B0",
+    "interval_test_coverage": 0.9763928234183191,
     "confidence_test": {
      "High": {
-      "n": 872,
-      "auto_decided": 872,
-      "correct_rate": 0.9965596330275229,
-      "missed_dangerous": 3,
+      "n": 4,
+      "auto_decided": 4,
+      "correct_rate": 1.0,
+      "missed_dangerous": 0,
       "referrals": 0,
       "referrals_dangerous": 0
      },
      "Medium": {
-      "n": 123,
-      "auto_decided": 123,
-      "correct_rate": 0.08943089430894309,
-      "missed_dangerous": 1,
+      "n": 991,
+      "auto_decided": 991,
+      "correct_rate": 0.8839556004036327,
+      "missed_dangerous": 4,
       "referrals": 0,
       "referrals_dangerous": 0
      },
@@ -455,16 +457,16 @@
    "selected_model": "B0",
    "policy": {
     "t_alert": 0.051282,
-    "t_clear": 0.02847209287887241,
-    "use_uncertainty": true,
+    "t_clear": 0.02564102564102564,
+    "use_uncertainty": false,
     "use_data_sufficiency": false,
     "val": {
-     "cost_per_event": 0.05818767249310028,
+     "cost_per_event": 0.06577736890524379,
      "fn_missed": 0,
      "fp_alerts": 53,
-     "reviews": 41,
-     "review_rate": 0.03771849126034959,
-     "coverage_auto_decided": 0.9622815087396505,
+     "reviews": 74,
+     "review_rate": 0.06807727690892364,
+     "coverage_auto_decided": 0.9319227230910764,
      "recall_alert_only": 0.7142857142857143,
      "recall_alert_or_review": 1.0,
      "fpr_alert": 0.049074074074074076,
@@ -479,25 +481,25 @@
       },
       "review": {
        "dangerous": 2,
-       "safe": 39
+       "safe": 72
       },
       "clear": {
        "dangerous": 0,
-       "safe": 988
+       "safe": 955
       }
      }
     },
     "review_cap": 0.1,
     "recall_floor_val": 0.7142857142857143,
     "test": {
-     "cost_per_event": 0.2068733153638814,
-     "fn_missed": 3,
+     "cost_per_event": 0.1707097933513028,
+     "fn_missed": 2,
      "fp_alerts": 72,
-     "reviews": 33,
-     "review_rate": 0.029649595687331536,
-     "coverage_auto_decided": 0.9703504043126685,
+     "reviews": 72,
+     "review_rate": 0.0646900269541779,
+     "coverage_auto_decided": 0.9353099730458221,
      "recall_alert_only": 0.5,
-     "recall_alert_or_review": 0.7857142857142857,
+     "recall_alert_or_review": 0.8571428571428571,
      "fpr_alert": 0.06551410373066424,
      "precision_alert": 0.08860759493670886,
      "f2_alert": 0.2592592592592593,
@@ -509,12 +511,12 @@
        "safe": 72
       },
       "review": {
-       "dangerous": 4,
-       "safe": 29
+       "dangerous": 5,
+       "safe": 67
       },
       "clear": {
-       "dangerous": 3,
-       "safe": 998
+       "dangerous": 2,
+       "safe": 960
       }
      }
     },
@@ -548,30 +550,31 @@
      }
     },
     "model": "B0",
+    "interval_test_coverage": 0.9811320754716981,
     "confidence_test": {
      "High": {
-      "n": 954,
-      "auto_decided": 954,
-      "correct_rate": 0.9968553459119497,
-      "missed_dangerous": 3,
+      "n": 872,
+      "auto_decided": 872,
+      "correct_rate": 0.9977064220183486,
+      "missed_dangerous": 2,
       "referrals": 0,
       "referrals_dangerous": 0
      },
      "Medium": {
-      "n": 74,
-      "auto_decided": 74,
-      "correct_rate": 0.0945945945945946,
+      "n": 118,
+      "auto_decided": 118,
+      "correct_rate": 0.4322033898305085,
       "missed_dangerous": 0,
       "referrals": 0,
       "referrals_dangerous": 0
      },
      "Low": {
-      "n": 85,
-      "auto_decided": 52,
-      "correct_rate": 0.9038461538461539,
+      "n": 123,
+      "auto_decided": 51,
+      "correct_rate": 0.9019607843137255,
       "missed_dangerous": 0,
-      "referrals": 33,
-      "referrals_dangerous": 4
+      "referrals": 72,
+      "referrals_dangerous": 5
      }
     }
    },
@@ -679,7 +682,7 @@
    "policy": {
     "t_alert": 0.111111,
     "t_clear": 0.05172413793103448,
-    "use_uncertainty": true,
+    "use_uncertainty": false,
     "use_data_sufficiency": false,
     "val": {
      "cost_per_event": 0.034734133790737566,
@@ -713,12 +716,12 @@
     "review_cap": 0.1,
     "recall_floor_val": 0.5714285714285714,
     "test": {
-     "cost_per_event": 0.1684503424657534,
+     "cost_per_event": 0.168236301369863,
      "fn_missed": 3,
      "fp_alerts": 35,
-     "reviews": 47,
-     "review_rate": 0.04023972602739726,
-     "coverage_auto_decided": 0.9597602739726028,
+     "reviews": 46,
+     "review_rate": 0.039383561643835614,
+     "coverage_auto_decided": 0.9606164383561644,
      "recall_alert_only": 0.35714285714285715,
      "recall_alert_or_review": 0.7857142857142857,
      "fpr_alert": 0.030329289428076257,
@@ -733,11 +736,11 @@
       },
       "review": {
        "dangerous": 6,
-       "safe": 41
+       "safe": 40
       },
       "clear": {
        "dangerous": 3,
-       "safe": 1078
+       "safe": 1079
       }
      }
     },
@@ -771,29 +774,30 @@
      }
     },
     "model": "B0",
+    "interval_test_coverage": 0.9657534246575342,
     "confidence_test": {
      "High": {
-      "n": 1038,
-      "auto_decided": 1038,
-      "correct_rate": 0.9971098265895953,
-      "missed_dangerous": 3,
+      "n": 65,
+      "auto_decided": 65,
+      "correct_rate": 0.9846153846153847,
+      "missed_dangerous": 1,
       "referrals": 0,
       "referrals_dangerous": 0
      },
      "Medium": {
-      "n": 39,
-      "auto_decided": 39,
-      "correct_rate": 0.1282051282051282,
-      "missed_dangerous": 0,
+      "n": 1013,
+      "auto_decided": 1013,
+      "correct_rate": 0.9644619940769991,
+      "missed_dangerous": 2,
       "referrals": 0,
       "referrals_dangerous": 0
      },
      "Low": {
-      "n": 91,
+      "n": 90,
       "auto_decided": 44,
       "correct_rate": 0.9772727272727273,
       "missed_dangerous": 0,
-      "referrals": 47,
+      "referrals": 46,
       "referrals_dangerous": 6
      }
     }
@@ -902,7 +906,7 @@
    "policy": {
     "t_alert": 0.1,
     "t_clear": 0.1,
-    "use_uncertainty": true,
+    "use_uncertainty": false,
     "use_data_sufficiency": false,
     "val": {
      "cost_per_event": 0.03470540758676352,
@@ -936,14 +940,14 @@
     "review_cap": 0.1,
     "recall_floor_val": 1.0,
     "test": {
-     "cost_per_event": 0.1489059967585089,
-     "fn_missed": 3,
+     "cost_per_event": 0.1880064829821718,
+     "fn_missed": 4,
      "fp_alerts": 32,
-     "reviews": 7,
-     "review_rate": 0.005672609400324149,
-     "coverage_auto_decided": 0.9943273905996759,
+     "reviews": 0,
+     "review_rate": 0.0,
+     "coverage_auto_decided": 1.0,
      "recall_alert_only": 0.7333333333333333,
-     "recall_alert_or_review": 0.8,
+     "recall_alert_or_review": 0.7333333333333333,
      "fpr_alert": 0.026251025430680888,
      "precision_alert": 0.2558139534883721,
      "f2_alert": 0.5339805825242718,
@@ -955,12 +959,12 @@
        "safe": 32
       },
       "review": {
-       "dangerous": 1,
-       "safe": 6
+       "dangerous": 0,
+       "safe": 0
       },
       "clear": {
-       "dangerous": 3,
-       "safe": 1181
+       "dangerous": 4,
+       "safe": 1187
       }
      }
     },
@@ -994,30 +998,31 @@
      }
     },
     "model": "B0",
+    "interval_test_coverage": 0.93354943273906,
     "confidence_test": {
      "High": {
-      "n": 1133,
-      "auto_decided": 1133,
-      "correct_rate": 0.9982347749338041,
+      "n": 1088,
+      "auto_decided": 1088,
+      "correct_rate": 0.9981617647058824,
       "missed_dangerous": 2,
       "referrals": 0,
       "referrals_dangerous": 0
      },
      "Medium": {
-      "n": 41,
-      "auto_decided": 41,
-      "correct_rate": 0.2682926829268293,
-      "missed_dangerous": 0,
+      "n": 93,
+      "auto_decided": 93,
+      "correct_rate": 0.6666666666666666,
+      "missed_dangerous": 1,
       "referrals": 0,
       "referrals_dangerous": 0
      },
      "Low": {
-      "n": 60,
+      "n": 53,
       "auto_decided": 53,
       "correct_rate": 0.9433962264150944,
       "missed_dangerous": 1,
-      "referrals": 7,
-      "referrals_dangerous": 1
+      "referrals": 0,
+      "referrals_dangerous": 0
      }
     }
    },
@@ -1226,16 +1231,16 @@
    },
    "UQ_upper": {
     "dangerous_with_reliable_warning": 0.6363636363636364,
-    "mean_lead_days_dangerous": 2.090909090909091,
+    "mean_lead_days_dangerous": 3.272727272727273,
     "warned_by_horizon_dangerous": {
-     "6": 0.09090909090909091,
-     "5": 0.2727272727272727,
-     "4": 0.5454545454545454,
-     "3": 0.2727272727272727,
+     "6": 0.45454545454545453,
+     "5": 1.0,
+     "4": 0.7272727272727273,
+     "3": 0.7272727272727273,
      "2": 0.6363636363636364
     },
-    "false_reliable_warning_rate_safe": 0.010131712259371834,
-    "warning_flip_rate": 0.03807615230460922
+    "false_reliable_warning_rate_safe": 0.06484295845997974,
+    "warning_flip_rate": 0.9799599198396793
    }
   }
  },
@@ -1306,25 +1311,25 @@
    "mae": 0.03269470446091942,
    "rmse": 0.22076623255756306,
    "ece": 0.0063953964278113395,
-   "review_rate": 0.005672609400324149,
-   "weighted_cost": 0.1489059967585089,
+   "review_rate": 0.04943273905996758,
+   "weighted_cost": 0.15984602917341978,
    "reliable_warning_lead_days": 2.6363636363636362,
-   "interval_coverage": 0.9294975688816856
+   "interval_coverage": 0.93354943273906
   },
   "F cost-sensitive uncertainty-aware (B0, validation-optimised)": {
    "model": "B0",
    "recall": 0.7333333333333333,
-   "recall_alert_or_review": 0.8,
+   "recall_alert_or_review": 0.7333333333333333,
    "f2": 0.5339805825242718,
    "pr_auc": 0.29923262641307746,
    "fpr": 0.026251025430680888,
    "mae": 0.03269470446091942,
    "rmse": 0.22076623255756306,
    "ece": 0.0063953964278113395,
-   "review_rate": 0.005672609400324149,
-   "weighted_cost": 0.1489059967585089,
+   "review_rate": 0.0,
+   "weighted_cost": 0.1880064829821718,
    "reliable_warning_lead_days": 2.6363636363636362
   }
  },
- "seconds": 195.48911666870117
+ "seconds": 196.3713870048523
 }

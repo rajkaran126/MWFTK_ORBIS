@@ -175,12 +175,20 @@ class Engine:
             warnings.append(f"only {len(elig)} eligible CDM(s) (< {MIN_CDMS})")
         if completeness < LOW_COMPLETENESS:
             warnings.append(f"input completeness {completeness:.0%} (< {LOW_COMPLETENESS:.0%})")
-        if uncertainty and uncertainty["upper_log10"] - uncertainty["lower_log10"] > WIDE_INTERVAL:
-            warnings.append(f"wide uncertainty interval ({uncertainty['upper_log10'] - uncertainty['lower_log10']:.1f} log10 units)")
         point = models[reg_m]["predicted_final_log10_risk"]
         point_src = reg_m
         if point is None and uncertainty:  # classification-only risk model: use the quantile median, labelled
             point, point_src = uncertainty["median_log10"], "quantile median (risk model has no regression head)"
+        if uncertainty:
+            if point_src == reg_m:  # one forecast: the range always contains the risk value shown
+                lo_, hi_ = UQ.anchor([uncertainty["lower_log10"]], [uncertainty["upper_log10"]], [point], C.REG_FLOOR)
+                uncertainty.update(lower_log10=float(lo_[0]), upper_log10=float(hi_[0]), anchored_on=reg_m,
+                                   measured_test_coverage=(hz.policy or {}).get("interval_test_coverage", uncertainty["measured_test_coverage"]))
+                uncertainty["note"] += (f" Widened where needed to contain the {reg_m} risk value, so the range and the risk value agree"
+                                        " (widening never lowers coverage).")
+            uncertainty.pop("median_log10", None)
+        if uncertainty and uncertainty["upper_log10"] - uncertainty["lower_log10"] > WIDE_INTERVAL:
+            warnings.append(f"wide uncertainty interval ({uncertainty['upper_log10'] - uncertainty['lower_log10']:.1f} log10 units)")
         novel = None
         if hz.novelty is not None:
             sc_, fl_ = hz.novelty.score(x)
