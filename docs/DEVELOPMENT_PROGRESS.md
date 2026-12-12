@@ -411,3 +411,10 @@ See [GODS_EYE_VIEW_INTEGRATION.md](GODS_EYE_VIEW_INTEGRATION.md).
 - **Tests:** pytest 94, vitest 26.
 - **Bugs found and fixed:** geodetic altitude broke at the poles (cos-latitude singularity); live-follow focus lagged about 100 km behind a 7.7 km/s target.
 - **Pending:** the Gemini Live agent (awaiting the SENTINEL spec and a key), enabling ISSLive (your decision), and RTX 4050 FPS.
+
+## Change — VYOMA-1 model v2 (Blender)
+
+- `scripts/blender/build_spacecraft.py` rebuilt the primary spacecraft to match the team's reference render.
+  It is still fully procedural and original: aluminium bus with seams and rivets, gold MLI bands and piping, imaging camera, parabolic HGA, mast and GPS puck, bright solar arrays, and a nozzle under the bus.
+- Preview: `assets/satellite_models/previews/vyoma-primary.png` (Cycles, 128 samples, preview-only Earth and stars).
+- GLB: 989 KiB. Verified in the simulator at true size.
