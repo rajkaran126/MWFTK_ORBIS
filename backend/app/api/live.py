@@ -63,7 +63,7 @@ async def agent_chat(body: dict, request: Request, x_device_token: str | None = 
         raise HTTPException(422, "'messages' must be a list")
     session = request.app.state.sessions.default
     try:
-        out = await request.app.state.lluvia.chat(msgs, session, _mon(request))
+        out = await request.app.state.lluvia.chat(msgs, session, _mon(request), link=link)
     except LluviaUnavailable as exc:
         raise HTTPException(503, str(exc))
     except ValueError as exc:
@@ -84,7 +84,7 @@ async def agent_call(name: str, body: dict, request: Request, x_operator_token: 
         raise HTTPException(403, "UI actions require the operator token (X-Operator-Token)")
     session = request.app.state.sessions.default
     try:
-        result, events = run_tool(name, body.get("arguments", {}), session, _mon(request))
+        result, events = run_tool(name, body.get("arguments", {}), session, _mon(request), link=request.app.state.link)
     except ToolError as exc:
         raise HTTPException(422, str(exc))
     for kind, payload in events:

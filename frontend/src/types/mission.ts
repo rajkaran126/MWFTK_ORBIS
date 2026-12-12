@@ -142,11 +142,41 @@ export interface LiveWhatIf {
   twin_vs_sgp4_km: number; representative: boolean; trajectory_original: Vec3[]; trajectory_revised: Vec3[];
   constraints: { constraint: string; passed: boolean; detail: string }[]; method: string; disclaimer: string; seconds: number;
 }
-export interface LinkRole { online: boolean; paired: boolean; acked_revision: number | null; last_seen_s: number | null }
+export interface LinkRole {
+  online: boolean;
+  paired: boolean;
+  acked_revision: number | null;
+  last_seen_s: number | null;
+  device_name?: string | null;
+  connection_state?: "ONLINE" | "DEGRADED" | "OFFLINE";
+  sync_state?: "SYNCHRONIZED" | "SYNCHRONIZING" | "DESYNCHRONIZED" | "OFFLINE";
+  applied_revision?: number | null;
+  revision_lag?: number | null;
+  rtt_ms?: number | null;
+  rtt_p50_ms?: number | null;
+  rtt_p95_ms?: number | null;
+  clock_offset_ms?: number | null;
+  clock_offset_note?: string | null;
+  reconnect_count?: number;
+  network_quality?: "EXCELLENT" | "GOOD" | "DEGRADED" | "UNSTABLE" | "DISCONNECTED";
+  messages_received?: number;
+}
 export interface LinkStatus {
   state: "synchronised" | "synchronising" | "awaiting_ground_station" | "awaiting_simulator" | "no_devices";
-  revision: number; roles: { simulator: LinkRole; ground_station: LinkRole }; required: boolean;
-  pairing_code_active: boolean; heartbeat_s: number; timeout_s: number;
+  mission_state?: string;
+  connected_count?: number;
+  expected_count?: number;
+  all_systems_go?: boolean;
+  revision: number;
+  generation?: number | null;
+  roles: { simulator: LinkRole; ground_station: LinkRole };
+  required: boolean;
+  pairing_code_active: boolean;
+  pairing_code_ttl_s?: number;
+  heartbeat_s: number;
+  degraded_s?: number;
+  timeout_s: number;
+  server_time?: string;
 }
 export interface LiveEstimate {
   norad_id: number; name: string; utc: string; provenance: "propagated_estimate"; r_km: Vec3; v_km_s: Vec3; frame: string;
@@ -203,6 +233,7 @@ export interface MissionState {
   session: SessionSnapshot | null;
   presence: Presence;
   latencyMs: number | null; // half heartbeat round trip
+  clockOffsetMs?: number | null; // NTP-inspired clock offset estimate (ms)
   lastMessageAt: number | null;
   clock: Clock | null;
   objects: ObjectState[];

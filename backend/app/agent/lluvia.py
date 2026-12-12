@@ -76,7 +76,7 @@ class Lluvia:
             raise LluviaUnavailable(f"Gemini API error {r.status_code}: {msg[:200]}")
         return r.json()
 
-    async def chat(self, messages: list[dict], session, monitor) -> dict:
+    async def chat(self, messages: list[dict], session, monitor, link=None) -> dict:
         """messages: [{"role": "user"|"model", "text": str}, ...] (last one from the user).
         Returns {"reply", "trace", "events"}; events are broadcast by the caller."""
         if not self.available:
@@ -113,7 +113,7 @@ class Lluvia:
                 for call in calls:
                     name, args = call.get("name", ""), call.get("args") or {}
                     try:
-                        result, ev = run_tool(name, args, session, monitor)
+                        result, ev = run_tool(name, args, session, monitor, link=link)
                         events += ev
                         ok, out = True, result
                         if result.get("kind") == "action":

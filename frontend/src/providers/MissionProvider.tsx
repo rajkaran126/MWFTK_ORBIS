@@ -63,6 +63,8 @@ export function MissionProvider({ children }: { children: ReactNode }) {
     let disposed = false;
     let lastSeq = 0;
     let acked = -1; // last session revision acknowledged to the server (Mission Link)
+    let lastRttMs: number | null = null;
+    let lastClockOffsetMs: number | null = null;
 
     const applySnapshot = (snap: SessionSnapshot, msg: ServerEvent) => {
       genRef.current = snap.generation;
@@ -83,7 +85,18 @@ export function MissionProvider({ children }: { children: ReactNode }) {
       ws.onopen = () => {
         attempt.current = 0;
         setState((s) => ({ ...s, connection: "open" }));
-        hb = setInterval(() => ws.readyState === 1 && ws.send(JSON.stringify({ type: "HEARTBEAT", client_ts: performance.now() })), HEARTBEAT_MS);
+        hb = setInterval(() => {
+          if (ws.readyState !== 1) return;
+          ws.send(JSON.stringify({
+            type: "HEARTBEAT",
+            client_ts: performance.now(),
+            client_epoch_ms: Date.now(),
+            rtt_ms: lastRttMs,
+            clock_offset_ms: lastClockOffsetMs,
+            applied_revision: acked >= 0 ? acked : undefined,
+            generation: genRef.current ?? undefined,
+          }));
+        }, HEARTBEAT_MS);
       };
       ws.onmessage = (e) => {
         const msg = JSON.parse(e.data) as ServerEvent;
@@ -94,7 +107,8 @@ export function MissionProvider({ children }: { children: ReactNode }) {
         // acknowledge each new session revision once it has been received (applied below, synchronously)
         if (typeof msg.revision === "number" && msg.revision > acked && ws.readyState === 1) {
           acked = msg.revision;
-          queueMicrotask(() => ws.readyState === 1 && ws.send(JSON.stringify({ type: "ACK", revision: acked })));
+          const gen = msg.generation ?? genRef.current ?? undefined;
+          queueMicrotask(() => ws.readyState === 1 && ws.send(JSON.stringify({ type: "ACK", revision: acked, generation: gen })));
         }
         if (msg.type === "SESSION_SNAPSHOT" || msg.type === "SCENARIO_CHANGED" || msg.type === "SIMULATION_RESET" || msg.type === "MANOEUVRE_EXECUTED") {
           if (msg.type === "SESSION_SNAPSHOT") setState((s) => ({ ...s, live: null, linkRefused: null, link: (msg.payload as { link?: MissionState["link"] }).link ?? s.link }));
@@ -156,9 +170,17 @@ export function MissionProvider({ children }: { children: ReactNode }) {
               return s.session ? { ...next, presentationAt: performance.now(), session: { ...s.session, presentation: msg.payload.presentation } } : next;
             case "CAMERA_REQUESTED":
               return s.session ? { ...next, session: { ...s.session, camera_request: msg.payload } } : next;
-            case "HEARTBEAT":
-              return typeof msg.payload.client_ts === "number"
-                ? { ...next, latencyMs: (performance.now() - msg.payload.client_ts) / 2 } : next;
+            case "HEARTBEAT": {
+              if (typeof msg.payload.client_ts !== "number") return next;
+              const rtt = Math.max(0, performance.now() - msg.payload.client_ts);
+              lastRttMs = Math.round(rtt * 100) / 100;
+              if (typeof msg.payload.server_ts_ms === "number" && typeof msg.payload.client_epoch_ms === "number") {
+                // NTP-inspired midpoint estimate (affected by network asymmetry)
+                const midpoint = msg.payload.client_epoch_ms + rtt / 2;
+                lastClockOffsetMs = Math.round((msg.payload.server_ts_ms - midpoint) * 100) / 100;
+              }
+              return { ...next, latencyMs: rtt / 2, clockOffsetMs: lastClockOffsetMs };
+            }
             case "STATE_UPDATE":
               return {
                 ...next, clock: msg.payload.clock ?? s.clock, objects: msg.payload.objects ?? s.objects, secondary: msg.payload.secondary_objects ?? s.secondary,
