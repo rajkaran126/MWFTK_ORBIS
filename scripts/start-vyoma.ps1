@@ -1,6 +1,7 @@
 # Start VYOMA on the host laptop (Laptop 1).
 #   .\scripts\start-vyoma.ps1          -> dev mode: FastAPI :8000 + Vite :3000 (proxy)
-#   .\scripts\start-vyoma.ps1 -Prod    -> builds frontend, FastAPI serves everything on :3000
+#   .\scripts\start-vyoma.ps1 -Prod    -> builds frontend, FastAPI serves everything on :3000  (RECOMMENDED for the
+#                                         two-laptop demo: one process, real client IPs reach the private-network guard)
 param([switch]$Prod)
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
@@ -9,8 +10,20 @@ Set-Location $Root
 if (-not (Test-Path ".venv")) { python -m venv .venv; .\.venv\Scripts\python -m pip install -r backend\requirements.txt }
 if (-not (Test-Path "frontend\node_modules")) { Push-Location frontend; npm install; Pop-Location }
 
-$ip = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.PrefixOrigin -in 'Dhcp','Manual' -and $_.IPAddress -notlike '169.*' } | Select-Object -First 1).IPAddress
-if (-not $ip) { $ip = "localhost" }
+# LAN address = IPv4 of the adapter that owns the default route (Wi-Fi or Ethernet), never a virtual adapter.
+$ip = (Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -and $_.NetAdapter.Status -eq 'Up' } |
+       Select-Object -First 1).IPv4Address.IPAddress
+if (-not $ip) { $ip = "localhost"; Write-Warning "No LAN adapter with a default gateway found - other laptops cannot connect." }
+$profile = (Get-NetConnectionProfile -ErrorAction SilentlyContinue | Select-Object -First 1).NetworkCategory
+if ($profile -and $profile -ne 'Private') { Write-Warning "Network profile is '$profile'. Set it to Private, or the firewall may block Laptop 2." }
+if (-not (Get-NetFirewallRule -DisplayName "VYOMA 3000" -ErrorAction SilentlyContinue)) {
+    Write-Host "Firewall: allow Laptop 2 once (admin PowerShell):"
+    Write-Host '  New-NetFirewallRule -DisplayName "VYOMA 3000" -Direction Inbound -Protocol TCP -LocalPort 3000 -Profile Private -Action Allow'
+}
+$envFile = Join-Path $Root ".env"
+if (-not (Test-Path $envFile) -or -not (Select-String -Path $envFile -Pattern '^VYOMA_OPERATOR_TOKEN=(?!change-me\s*$).+' -Quiet)) {
+    Write-Warning "Operator token is the default 'change-me'. Set VYOMA_OPERATOR_TOKEN in .env before a public demo."
+}
 
 if ($Prod) {
     Push-Location frontend; npm run build; Pop-Location

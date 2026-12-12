@@ -1,6 +1,7 @@
 from fastapi import APIRouter, HTTPException, Request
 
 from app import __version__
+from app.core.config import get_settings
 from app.database.connection import check_database
 from app.schemas.system import (
     ComponentStatus,
@@ -26,11 +27,13 @@ async def ready(request: Request) -> ReadinessResponse:
             status="ok" if request.app.state.sessions else "error"
         ),
         "database": ComponentStatus(**db),
-        # Filled in by later phases; reported honestly until then.
-        "orbital_engine": ComponentStatus(status="ok", detail="two-body (central gravity); SGP4/perturbations in Phase 03"),
+        "orbital_engine": ComponentStatus(status="ok", detail="two-body authoritative state; DOP853 (+J2 optional) digital twin; SGP4/TEME available"),
         "models": ComponentStatus(status=request.app.state.predictions.status, detail=request.app.state.predictions.detail),
+        "operator_token": ComponentStatus(status="warning" if get_settings().operator_token_is_default else "ok",
+                                          detail="default token in use — set VYOMA_OPERATOR_TOKEN in .env" if get_settings().operator_token_is_default else "custom token configured"),
+        "network": ComponentStatus(status="ok", detail="public clients allowed" if get_settings().vyoma_allow_public_clients else "private-network clients only"),
     }
-    # The app can operate without a DB in Phase 00; only hard failures block readiness.
+    # The app can operate without a DB; only hard failures block readiness (warnings are shown, not blocking).
     ready_flag = all(c.status not in ("error",) for c in components.values())
     return ReadinessResponse(ready=ready_flag, components=components)
 
@@ -57,3 +60,41 @@ async def get_session(session_id: str, request: Request) -> SessionInfo:
     if session is None:
         raise HTTPException(404, f"Unknown session '{session_id}'")
     return SessionInfo(**session.snapshot())
+
+
+_PROC = None
+
+
+@router.get("/system/metrics")
+async def metrics() -> dict:
+    """Measured resource use of THIS server process (for benchmarking; values are live samples, not targets)."""
+    import os
+    import psutil
+    global _PROC
+    if _PROC is None or _PROC.pid != os.getpid():
+        _PROC = psutil.Process(os.getpid())
+        _PROC.cpu_percent(interval=None)  # first call only primes the counter
+    p = _PROC
+    with p.oneshot():
+        mem = p.memory_info()
+        return {"pid": p.pid, "rss_mb": round(mem.rss / 2**20, 1), "threads": p.num_threads(),
+                "cpu_percent_one_core_since_last_call": p.cpu_percent(interval=None), "cpu_count": psutil.cpu_count(),
+                "system_memory_used_percent": psutil.virtual_memory().percent}
+
+
+@router.post("/benchmarks")
+async def store_benchmark(body: dict) -> dict:
+    """Store a client-side benchmark (simulator FPS run) as JSON under data/benchmarks/. Size-limited, validated."""
+    import json
+    import re
+    import time as _t
+    from app.core.config import REPO_ROOT
+    kind = str(body.get("kind", ""))
+    if kind not in ("simulator_fps",) or len(json.dumps(body)) > 200_000:
+        raise HTTPException(422, "unsupported benchmark payload")
+    d = REPO_ROOT / "data" / "benchmarks"
+    d.mkdir(parents=True, exist_ok=True)
+    label = re.sub(r"[^A-Za-z0-9_-]", "", str(body.get("label", "")))[:40] or "run"
+    path = d / f"{kind}-{label}-{int(_t.time())}.json"
+    path.write_text(json.dumps(body, indent=2), encoding="utf-8")
+    return {"stored": path.name}

@@ -24,7 +24,12 @@ class Settings(BaseSettings):
 
     vyoma_default_session_id: str = "vyoma-default"
     vyoma_operator_token: str = "change-me"
-    vyoma_state_hz: float = 10.0  # authoritative state broadcast rate (5-15 Hz target)
+    vyoma_state_hz: float = 10.0
+    vyoma_allow_public_clients: bool = False  # private-network-only by default (LAN demo)
+
+    @property
+    def operator_token_is_default(self) -> bool:
+        return self.vyoma_operator_token in ("", "change-me")  # authoritative state broadcast rate (5-15 Hz target)
 
     @property
     def cors_origins(self) -> list[str]:

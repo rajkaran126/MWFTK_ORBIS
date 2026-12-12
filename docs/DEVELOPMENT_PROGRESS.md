@@ -373,4 +373,29 @@ It uses the normal engines: session physics, digital twin, prediction service an
 
 Suggested commit: `feat(phase-07): server-driven 150-second presentation mode with judge-authorised simulated manoeuvre`
 
-## Phase 08 — PENDING
+## Phase 08 — Integration, testing and deployment — PASS (with items that need the real two-laptop hardware)
+
+- **Scientific gap tests** (`tests/physics/test_phase08_science.py`):
+  - collision probability equals the Rayleigh closed form at zero miss and density × area for a small body, and is refused without inputs or at low speed;
+  - RTN↔ECI round trip;
+  - inclusive decision thresholds;
+  - calibrators monotone and bounded, with a serialisation round trip;
+  - trained artifacts match the feature code.
+- **End-to-end WebSocket sync** (`tests/synchronization/test_phase08_e2e.py`): candidate, approval and execution arrive on both clients with the same sequence number and payload; duplicate approval refused; the simulator role cannot approve; prediction broadcast; presentation start and restart give both clients a fresh generation.
+- **Benchmarks**:
+  - `scripts/benchmark.py` measures in-process engine timings plus the live server: state rate, broadcast latency, cross-client skew, payload mismatches, command round trip, disconnect detection, process memory and CPU via `/api/system/metrics`.
+  - The simulator's `?bench=N` mode measures avg and min FPS, the frame-time distribution, the renderer, heap use and validity (tab visible), and stores the result via `POST /api/benchmarks`.
+- **Hardening**:
+  - private-network-only ASGI guard for HTTP and WebSocket;
+  - readiness reports the operator token (warning on the default) and the network policy;
+  - safe single command retry with the same `command_id`;
+  - LAN address detection by default gateway, plus profile, firewall and token warnings in `start-vyoma.ps1`;
+  - `psutil` added.
+- **Docs**: [TEST_REPORT.md](TEST_REPORT.md) (coverage map, measured results, manual two-laptop checklist) and [DEPLOYMENT.md](DEPLOYMENT.md).
+- **Results**:
+  - pytest 83 passed, vitest 26 passed.
+  - Dev PC: candidate validation 29 ms, inference 136 ms mean, broadcast latency 0.94 ms, skew 0.18 ms, 0/101 mismatches, disconnect detected in 2.1 ms.
+  - Simulator 59.6 FPS average (minimum 44) on Intel UHD in the app pane.
+  - Presentation 149.6 s.
+- **Not yet measured (needs the user's hardware)**: RTX 4050 FPS at High and Ultra, GPU memory, the two-laptop checklist and cross-machine round trip.
+- **Bug found while testing**: an early benchmark measured disconnect detection as 10 s. That was the client library's polite close timeout; an abrupt drop measures 2.1 ms. The CPU sampler also needed a persistent process object.

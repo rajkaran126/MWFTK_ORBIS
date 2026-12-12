@@ -13,3 +13,5 @@ torch>=2.5
 xgboost>=2.1
 scikit-learn>=1.5
 joblib>=1.4
+psutil>=7.0
+websockets>=15.0

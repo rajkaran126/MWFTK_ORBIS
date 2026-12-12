@@ -37,7 +37,7 @@ cd frontend; npm test
 
 # Feature guide — what VYOMA does today and why
 
-This section explains every feature built so far (Phases 00–07): what you see, why it exists, and what the
+This section explains every feature built so far (Phases 00–08): what you see, why it exists, and what the
 numbers mean. Two rules apply everywhere:
 
 * **Synthetic vs historical are never mixed.** The orbital scenarios in the simulator are *synthetic*
@@ -302,12 +302,21 @@ Details: [docs/SCIENTIFIC_METHODOLOGY.md](docs/SCIENTIFIC_METHODOLOGY.md).
 |---|---|
 | Laptop sync on localhost | 9.1 msg/s, 0.75 ms median latency, 0.15 ms cross-client skew, 0/100 payload mismatches |
 | Twin prediction vs executed burn | agree to < 1 m |
-| Tests | 50 backend (pytest), 24 frontend (vitest) |
-| Simulator FPS | 60 FPS on High (Intel UHD) before the star map; not yet re-measured; to be measured on the RTX laptop in Phase 08 |
+| Tests | 83 backend (pytest), 26 frontend (vitest) |
+| Simulator FPS | 59.6 avg / 44 min FPS on High (Intel UHD, app pane, with star map); RTX laptop still to measure |
+| Presentation runtime | 149.6 s measured (target 150 s) |
 
-## 9. Still to come
+## 9. Testing, benchmarks and deployment (Phase 08)
 
-* **Phase 08:** full end-to-end testing on two real laptops, performance benchmarks and LAN deployment instructions.
+* **109 automated tests** (83 backend, 26 frontend). They cover data leakage, calibration, decision thresholds, collision
+  probability against closed-form answers, reference frames, propagation, closest approach, the digital twin, execution, and two-client sync.
+* **Benchmarks you can rerun:** `python scripts/benchmark.py --host <ip>:3000` (server) and `/simulator?bench=30` (frame
+  rate). Results are saved to `data/benchmarks/`.
+* **Security:** only private-network clients are accepted, the operator token is checked on the server, the default token is flagged,
+  and commands are validated and idempotent.
+* **Still to measure on the real hardware:** RTX 4050 frame rate and the two-laptop checklist in docs/TEST_REPORT.md.
 
+
+Deployment on two laptops: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) · Tests and measured benchmarks: [docs/TEST_REPORT.md](docs/TEST_REPORT.md).
 
 Progress and honest acceptance results: [docs/DEVELOPMENT_PROGRESS.md](docs/DEVELOPMENT_PROGRESS.md).

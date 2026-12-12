@@ -183,18 +183,28 @@ export function MissionProvider({ children }: { children: ReactNode }) {
       return Promise.resolve(r);
     }
     const command_id = newId();
+    const msg = JSON.stringify({
+      type, command_id, session_id: DEFAULT_SESSION, payload, issued_at: Date.now(),
+      generation: opts.bindGeneration ? genRef.current ?? undefined : undefined,
+    });
     return new Promise<CommandResult>((resolve) => {
-      const timer = setTimeout(() => {
+      // Safe retry: on a missing acknowledgement the SAME command_id is sent once more. The server is
+      // idempotent per command_id, so a retry can never apply a command (e.g. an approval) twice.
+      const expire = (retried: boolean) => setTimeout(() => {
+        const live = wsRef.current;
+        const entry = pending.current.get(command_id);
+        if (!retried && entry && live && live.readyState === WebSocket.OPEN) {
+          live.send(msg);
+          entry.timer = expire(true);
+          return;
+        }
         pending.current.delete(command_id);
-        const r: CommandResult = { ok: false, type, reason: "no acknowledgement (timeout)" };
+        const r: CommandResult = { ok: false, type, reason: "no acknowledgement (timeout after one retry)" };
         setState((s) => ({ ...s, lastCommand: r }));
         resolve(r);
       }, COMMAND_TIMEOUT_MS);
-      pending.current.set(command_id, { resolve, timer, type });
-      ws.send(JSON.stringify({
-        type, command_id, session_id: DEFAULT_SESSION, payload, issued_at: Date.now(),
-        generation: opts.bindGeneration ? genRef.current ?? undefined : undefined,
-      }));
+      pending.current.set(command_id, { resolve, timer: expire(false), type });
+      ws.send(msg);
     });
   }, []);
 

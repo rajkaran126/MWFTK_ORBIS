@@ -5,6 +5,7 @@ import { useMission, useMissionCommand } from "../../providers/MissionProvider";
 import { formatSimTime, simUtc } from "../../utils/format";
 import { ErrorBoundary, webglAvailable } from "../../components/ErrorBoundary";
 import "./simulator.css";
+import { Benchmark } from "./Benchmark";
 import { fmtClock, stageElapsed, STAGE_ORDER, STAGE_SCRIPT } from "../../presentation/script";
 
 const R_EARTH = 6378.137;
@@ -18,6 +19,10 @@ export function SpaceSimulator() {
   const send = useMissionCommand();
   const [mode, setMode] = useState<CameraMode>((stored("vyoma.cam", "global") as CameraMode));
   const [q, setQ] = useState(stored("vyoma.quality", "high"));
+  const [bench] = useState(() => {
+    const u = new URLSearchParams(location.search), sec = Number(u.get("bench"));
+    return sec > 0 ? { seconds: Math.min(300, sec), label: (u.get("label") ?? "run").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40) || "run" } : null;
+  });
   const [overlays, setOverlays] = useState<Overlays>({ labels: true, trajectories: true, velocity: false, tca: true, uncertainty: false });
   const [tex, setTex] = useState<{ day: boolean; night: boolean } | null>(null);
   const [sky, setSky] = useState<boolean | null>(null);
@@ -72,6 +77,7 @@ export function SpaceSimulator() {
       )}
 
       <PresentationOverlay />
+      {bench && <Benchmark seconds={bench.seconds} label={bench.label} quality={q} camera={mode} />}
       <header className="hud hud-tl">
         <Link to="/" className="hud-brand">VYOMA · Space Simulation</Link>
         <div className="hud-row">

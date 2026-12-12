@@ -35,3 +35,6 @@ Thumbs.db
 # Large downloaded sky map (public NASA asset; fetch with scripts/fetch-assets.mjs)
 frontend/public/assets/sky/*.exr
 frontend/public/assets/sky/*.jpg
+
+# Raw benchmark results (contain machine hostname / browser details) - summarised in docs/TEST_REPORT.md
+data/benchmarks/

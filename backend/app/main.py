@@ -4,6 +4,8 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+
+from app.core.network import PrivateNetworkOnly
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -34,6 +36,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="VYOMA Mission Server", lifespan=lifespan)
+app.add_middleware(PrivateNetworkOnly, allow_public=settings.vyoma_allow_public_clients)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
