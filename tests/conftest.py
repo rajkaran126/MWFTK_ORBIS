@@ -1,5 +1,10 @@
+import os
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+# Tests never contact CelesTrak or NASA: live data comes from mocked providers.
+os.environ.setdefault("VYOMA_LIVE_AUTOLOAD", "false")
+os.environ.setdefault("VYOMA_ISS_TELEMETRY_ENABLED", "false")

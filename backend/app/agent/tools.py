@@ -1,0 +1,187 @@
+"""SENTINEL tool layer: validated functions an agent (e.g. Gemini Live function calling) may call.
+
+Design rules:
+  * Every numeric value returned comes from VYOMA's engines (CelesTrak data, SGP4, the session state). The agent only
+    chooses which function to call; it never supplies or alters a computed number.
+  * Read-only tools never change state. UI actions run through MissionSession.handle() as ground-station commands,
+    so every server-side validation, idempotency rule and audit-log entry applies; they are limited to selection,
+    camera tracking and workspace navigation — no manoeuvre, approval or presentation control.
+  * Declarations use the JSON-Schema subset accepted by Gemini `functionDeclarations` (and by other LLM tool APIs).
+The agent itself (model, prompts, audio) is not part of this module.
+"""
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+
+from app.live.classify import CLASSES
+from app.schemas.mission import Command
+
+GEV_COMMIT = "c4c9ecc3c5ad6a9338bcd416d03473fb12fa6e11"
+WORKSPACE_PAGES = ("live", "overview", "cdm", "prediction", "decision", "digital-twin", "analytics", "logs", "settings", "presentation")
+
+PROVENANCE = {
+    "published_orbital_elements": "Element sets exactly as published by CelesTrak (OMM JSON / TLE), with their epoch.",
+    "propagated_estimate": "Position/velocity computed by VYOMA with SGP4 from published elements at a UTC instant. An estimate, not an observation.",
+    "public_telemetry": "Values received directly from NASA's public ISSLive feed (ISS only, opt-in).",
+    "historical_cdm": "ESA Kelvins conjunction data messages used to train and evaluate the risk models (2019 release).",
+    "authorized_current_cdm": "Current CDMs from an authorised source. NOT connected in VYOMA: none are shown or fabricated.",
+    "hypothetical_simulation": "Synthetic scenarios and digital-twin manoeuvre candidates. Never applied to real spacecraft.",
+}
+
+
+class ToolError(ValueError):
+    pass
+
+
+def _obj(props: dict, required: list[str] | None = None) -> dict:
+    return {"type": "object", "properties": props, "required": required or []}
+
+
+DECLARATIONS = [
+    {"name": "get_catalogue", "kind": "read",
+     "description": "Search the live public spacecraft catalogue (CelesTrak). Returns identifiers, class, element-set version and freshness.",
+     "parameters": _obj({"query": {"type": "string", "description": "name, NORAD number or COSPAR id; empty for all"},
+                         "spacecraft_class": {"type": "string", "enum": list(CLASSES)},
+                         "limit": {"type": "integer", "description": "1-100, default 20"}})},
+    {"name": "identify_spacecraft", "kind": "read",
+     "description": "Resolve a spoken or written spacecraft name/number to catalogue entries, best match first.",
+     "parameters": _obj({"query": {"type": "string"}}, ["query"])},
+    {"name": "get_estimated_state", "kind": "read",
+     "description": "SGP4-estimated position, velocity, latitude, longitude, altitude and speed of a catalogued object now (UTC).",
+     "parameters": _obj({"norad_id": {"type": "integer"}}, ["norad_id"])},
+    {"name": "get_data_freshness", "kind": "read",
+     "description": "Age of the published elements (one object) or of the whole catalogue and its provider feeds.",
+     "parameters": _obj({"norad_id": {"type": "integer", "description": "omit for the whole catalogue"}})},
+    {"name": "get_public_telemetry", "kind": "read",
+     "description": "Directly received public telemetry for an object, if any exists (currently ISS joint angles only).",
+     "parameters": _obj({"norad_id": {"type": "integer"}}, ["norad_id"])},
+    {"name": "get_data_provenance", "kind": "read",
+     "description": "Explain the kinds of data VYOMA shows, their sources, licences and what is NOT available.",
+     "parameters": _obj({})},
+    {"name": "select_spacecraft", "kind": "action",
+     "description": "Select a catalogued spacecraft on both laptops (live monitoring).",
+     "parameters": _obj({"norad_id": {"type": "integer"}}, ["norad_id"])},
+    {"name": "track_spacecraft_camera", "kind": "action",
+     "description": "Select a spacecraft and point the simulator's camera to follow it (live monitoring mode only).",
+     "parameters": _obj({"norad_id": {"type": "integer"}}, ["norad_id"])},
+    {"name": "navigate_workspace", "kind": "action",
+     "description": "Open a ground-station workspace page on the ground-station laptop(s).",
+     "parameters": _obj({"page": {"type": "string", "enum": list(WORKSPACE_PAGES)}}, ["page"])},
+]
+BY_NAME = {d["name"]: d for d in DECLARATIONS}
+
+
+def gemini_function_declarations() -> list[dict]:
+    """Declarations without VYOMA's private `kind` field, ready for a Gemini `tools=[{functionDeclarations: ...}]`."""
+    return [{k: v for k, v in d.items() if k != "kind"} for d in DECLARATIONS]
+
+
+def _validate(name: str, args: dict) -> dict:
+    d = BY_NAME.get(name)
+    if d is None:
+        raise ToolError(f"unknown tool '{name}'")
+    if not isinstance(args, dict):
+        raise ToolError("arguments must be an object")
+    props, req = d["parameters"]["properties"], d["parameters"]["required"]
+    extra = set(args) - set(props)
+    if extra:
+        raise ToolError(f"unexpected arguments: {sorted(extra)}")
+    for r in req:
+        if r not in args:
+            raise ToolError(f"missing argument '{r}'")
+    for k, v in args.items():
+        spec = props[k]
+        if spec["type"] == "integer" and (not isinstance(v, int) or isinstance(v, bool)):
+            raise ToolError(f"'{k}' must be an integer")
+        if spec["type"] == "string" and not isinstance(v, str):
+            raise ToolError(f"'{k}' must be a string")
+        if "enum" in spec and v not in spec["enum"]:
+            raise ToolError(f"'{k}' must be one of {spec['enum']}")
+    return args
+
+
+def _brief(e: dict) -> dict:
+    return {"norad_id": e["norad_id"], "name": e["name"], "class": e["class"], "cospar_id": e["cospar_id"],
+            "element_set_version": e["element_set"]["version"], "epoch_age_days": e["epoch_age_days"], "freshness": e["freshness"]}
+
+
+def run_tool(name: str, args: dict, session, monitor) -> tuple[dict, list[tuple[str, dict]]]:
+    """Execute a tool. Returns (result, events_to_broadcast)."""
+    args = _validate(name, args or {})
+    kind = BY_NAME[name]["kind"]
+    if kind == "read":
+        return {"tool": name, "kind": "read", "result": _read(name, args, monitor),
+                "computed_by": "VYOMA engines (not generated by a language model)"}, []
+    return _action(name, args, session, monitor)
+
+
+def _need(monitor):
+    if monitor is None or not monitor.entries:
+        raise ToolError("live catalogue not loaded")
+
+
+def _read(name, a, monitor):
+    if name == "get_data_provenance":
+        return {"kinds": PROVENANCE, "attribution": monitor.meta()["attribution"] if monitor else [],
+                "integration": f"God's Eye View components adapted at commit {GEV_COMMIT} (MIT)",
+                "not_available": ["current authorised CDMs", "collision probability for catalogue objects"]}
+    _need(monitor)
+    if name == "get_catalogue":
+        lim = a.get("limit", 20)
+        if not 1 <= lim <= 100:
+            raise ToolError("'limit' must be 1-100")
+        rows = monitor.search(a.get("query", ""), a.get("spacecraft_class"), lim + 1)
+        return {"catalogue_version": monitor.version, "count": min(len(rows), lim), "truncated": len(rows) > lim,
+                "objects": [_brief(e) for e in rows[:lim]], "provenance": "published_orbital_elements"}
+    if name == "identify_spacecraft":
+        q = a["query"].strip()
+        if not q:
+            raise ToolError("'query' is empty")
+        exact = [e for e in monitor.entries if str(e["norad_id"]) == q or e["name"].lower() == q.lower()
+                 or (e["cospar_id"] or "").lower() == q.lower()]
+        starts = [e for e in monitor.entries if e["name"].lower().startswith(q.lower()) and e not in exact]
+        contains = [e for e in monitor.entries if q.lower() in e["name"].lower() and e not in exact and e not in starts]
+        hits = (exact + starts + contains)[:5]
+        return {"query": q, "matches": [_brief(e) for e in hits], "match_found": bool(hits)}
+    nid = a.get("norad_id")
+    if nid is not None and monitor.entry(nid) is None:
+        raise ToolError(f"NORAD {nid} is not in the live catalogue")
+    if name == "get_estimated_state":
+        monitor.compute(datetime.now(timezone.utc))
+        return monitor.estimate(nid)
+    if name == "get_data_freshness":
+        if nid is None:
+            m = monitor.meta()
+            return {k: m[k] for k in ("catalogue_version", "objects", "freshness", "freshness_rule", "feeds", "provider", "loaded_at")}
+        e = monitor.entry(nid)
+        return {"norad_id": nid, "element_set": e["element_set"], "epoch_age_days": e["epoch_age_days"], "freshness": e["freshness"]}
+    if name == "get_public_telemetry":
+        if nid != 25544:
+            return {"norad_id": nid, "available": False, "detail": "No public telemetry feed is integrated for this object; "
+                    "only SGP4 estimates from published elements are available."}
+        return {"norad_id": nid, "available": monitor.iss.status() == "live", **monitor.iss.snapshot()}
+    raise ToolError(name)
+
+
+def _action(name, a, session, monitor):
+    def cmd(type_, **payload):
+        c = Command(type=type_, command_id=f"agent-{uuid.uuid4().hex[:16]}", session_id=session.session_id, payload=payload)
+        ok, ack, ev = session.handle(c, "ground_station")
+        if not ok:
+            raise ToolError(ack["reason"])
+        return ev
+
+    events: list = []
+    if name in ("select_spacecraft", "track_spacecraft_camera"):
+        _need(monitor)
+        if session.operating_mode != "live_monitoring":
+            raise ToolError("switch the workspace to live monitoring first (operator action)")
+        events += cmd("LIVE_SELECT", norad_id=a["norad_id"])
+        if name == "track_spacecraft_camera":
+            events += cmd("REQUEST_CAMERA", mode="live_follow")
+        return {"tool": name, "kind": "action", "done": True, "selected": a["norad_id"]}, events
+    if name == "navigate_workspace":
+        session.log("UI_NAVIGATE", f"Agent opened workspace page: {a['page']}")
+        return {"tool": name, "kind": "action", "done": True, "page": a["page"]}, [("UI_NAVIGATE", {"page": a["page"], "source": "agent"})]
+    raise ToolError(name)

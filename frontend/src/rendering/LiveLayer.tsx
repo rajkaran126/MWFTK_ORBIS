@@ -1,0 +1,170 @@
+// Live-monitoring layer for the Space Simulator (God's Eye View integration).
+// All positions are the server's SGP4 estimates (1 Hz, identical on every laptop). Between samples each object is
+// dead-reckoned with its own state vector (two-body, <= 2 s) — interpolation only, never a new state.
+// Rendering: ONE InstancedMesh for the whole catalogue (one draw call), per-instance colour by class and a
+// distance-based size so markers stay visible at any zoom (LOD); the selected object additionally gets its orbit,
+// a label and a model when the camera is close.
+import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
+import { useFrame } from "@react-three/fiber";
+import { Line } from "@react-three/drei";
+import * as THREE from "three";
+import { eciDirToScene, eciToScene, M_PER_UNIT, propagate } from "../simulation/orbit";
+import type { MissionState, Vec3 } from "../types/mission";
+
+export const LIVE_KEY = "LIVE"; // key of the selected live object in the scene's per-frame state map
+
+/** State of catalogue index i, dead-reckoned from the last authoritative sample (max 2 s). */
+export function liveObjectState(m: MissionState, i: number, now = performance.now()): { r: Vec3; v: Vec3 } | null {
+  const p = m.live?.payload;
+  if (!p) return null;
+  const r = [p.r_km[3 * i], p.r_km[3 * i + 1], p.r_km[3 * i + 2]];
+  const v = [p.v_km_s[3 * i], p.v_km_s[3 * i + 1], p.v_km_s[3 * i + 2]];
+  if (r.some((x) => x == null) || v.some((x) => x == null)) return null;
+  const dt = Math.min(2, (now - (m.live?.receivedAt ?? now)) / 1000);
+  const [rr, vv] = propagate(r as Vec3, v as Vec3, dt);
+  return { r: rr, v: vv };
+}
+
+const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _c = new THREE.Vector3();
+
+export function LiveLayer({ mission, root, scaleRef }: {
+  mission: MutableRefObject<MissionState>; root: MutableRefObject<THREE.Group | null>; scaleRef: MutableRefObject<number>;
+}) {
+  const ms = mission.current;
+  const entries = ms.session?.live?.entries ?? [];
+  const colors = ms.session?.live?.class_colors ?? {};
+  const selected = ms.session?.live?.selected ?? null;
+  const selIdx = useMemo(() => entries.findIndex((e) => e.norad_id === selected), [entries, selected]);
+  const mesh = useRef<THREE.InstancedMesh>(null);
+  const geo = useMemo(() => new THREE.OctahedronGeometry(1, 0), []);
+  const mat = useMemo(() => new THREE.MeshBasicMaterial({ toneMapped: false }), []);
+  const track = useMemo(() => (ms.session?.live?.track ?? []).map((p) => eciToScene(p as Vec3)), [ms.session?.live?.track]);
+  const selGroup = useRef<THREE.Group>(null);
+
+  useEffect(() => {
+    const im = mesh.current;
+    if (!im) return;
+    const col = new THREE.Color();
+    entries.forEach((e, i) => { col.set(i === selIdx ? "#ffffff" : colors[e.class] ?? "#9aa3b8"); im.setColorAt(i, col); });
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+  }, [entries, colors, selIdx]);
+
+  useFrame(({ camera }) => {
+    const im = mesh.current, m = mission.current, p = m.live?.payload;
+    if (!im || !p || p.catalogue_version !== m.session?.live?.catalogue_version) { if (im) im.count = 0; return; }
+    const n = Math.min(entries.length, p.r_km.length / 3);
+    const dt = Math.min(2, (performance.now() - (m.live?.receivedAt ?? 0)) / 1000);
+    const off = root.current?.position ?? _c.set(0, 0, 0); // floating origin
+    let k = 0;
+    for (let i = 0; i < n; i++) {
+      const x = p.r_km[3 * i], y = p.r_km[3 * i + 1], z = p.r_km[3 * i + 2];
+      if (x == null || y == null || z == null) continue;
+      const vx = p.v_km_s[3 * i] ?? 0, vy = p.v_km_s[3 * i + 1] ?? 0, vz = p.v_km_s[3 * i + 2] ?? 0;
+      // linear dead reckoning for markers (<= 2 s: < 20 m error); the selected object uses two-body below
+      const s = eciToScene([x + vx * dt, y + vy * dt, z + vz * dt]);
+      _p.set(s[0], s[1], s[2]);
+      const d = _c.copy(_p).add(off).distanceTo(camera.position);
+      const size = Math.max(d * (i === selIdx ? 0.0075 : 0.0042), 2e-6);
+      _s.setScalar(size);
+      _m.compose(_p, _q, _s);
+      im.setMatrixAt(k, _m);
+      if (k !== i) { const c = new THREE.Color(); im.getColorAt(i, c); im.setColorAt(k, c); }
+      k++;
+    }
+    im.count = k;
+    im.instanceMatrix.needsUpdate = true;
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    const sg = selGroup.current;
+    if (sg && selIdx >= 0) {
+      const st = liveObjectState(m, selIdx);
+      sg.visible = !!st;
+      if (st) {
+        const r = new THREE.Vector3(...eciToScene(st.r)), v = new THREE.Vector3(...eciDirToScene(st.v)).normalize();
+        sg.position.copy(r);
+        // LVLH-like attitude used by the ISS: x (model truss) along orbit normal, y along velocity, z zenith
+        const zen = r.clone().normalize(), h = new THREE.Vector3().crossVectors(zen, v).normalize(), yv = new THREE.Vector3().crossVectors(zen, h).normalize().negate();
+        sg.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(h, yv, zen));
+        sg.scale.setScalar(scaleRef.current / M_PER_UNIT);
+      }
+    } else if (sg) sg.visible = false;
+  });
+
+  const isIss = selected === 25544;
+  return (
+    <group>
+      <instancedMesh ref={mesh} args={[geo, mat, Math.max(1, entries.length)]} frustumCulled={false} />
+      {track.length > 1 && <Line points={track} color="#ffffff" transparent opacity={0.55} lineWidth={1.2} />}
+      <group ref={selGroup} visible={false}>
+        {selIdx >= 0 && (isIss ? <IssModel mission={mission} /> : <GenericSatellite />)}
+      </group>
+    </group>
+  );
+}
+
+/** Generic stand-in for a non-ISS object (no public model): neutral bus + panels, clearly not a specific spacecraft. */
+function GenericSatellite() {
+  return (
+    <group>
+      <mesh><boxGeometry args={[2, 2, 2]} /><meshStandardMaterial color="#b8bcc6" metalness={0.6} roughness={0.4} /></mesh>
+      <mesh position={[3.6, 0, 0]}><boxGeometry args={[5, 0.06, 1.6]} /><meshStandardMaterial color="#1d2a55" metalness={0.3} roughness={0.5} /></mesh>
+      <mesh position={[-3.6, 0, 0]}><boxGeometry args={[5, 0.06, 1.6]} /><meshStandardMaterial color="#1d2a55" metalness={0.3} roughness={0.5} /></mesh>
+    </group>
+  );
+}
+
+// ------------------------------------------------------------------ procedural ISS (original VYOMA model)
+// Simplified geometry in metres (truss ~109 m along x, pressurised modules along y, zenith z). Joint axes follow the
+// public ISS configuration also used by God's Eye View's articulation: SARJ (alpha) turns each outboard truss about
+// the truss axis; each array's BGA (beta) turns the wing about its mast; TRRJ turns the main radiators.
+const deg = Math.PI / 180;
+const WINGS: { key: string; x: number; side: 1 | -1 }[] = [
+  { key: "bga_2a", x: -38, side: 1 }, { key: "bga_4a", x: -38, side: -1 }, { key: "bga_2b", x: -52, side: 1 }, { key: "bga_4b", x: -52, side: -1 },
+  { key: "bga_1a", x: 38, side: 1 }, { key: "bga_3a", x: 38, side: -1 }, { key: "bga_1b", x: 52, side: 1 }, { key: "bga_3b", x: 52, side: -1 },
+];
+
+/** Joint angles (deg) from directly received public telemetry, or null -> nominal pose. */
+export function issJoints(m: MissionState): Record<string, number> | null {
+  const t = m.live?.payload.iss_telemetry;
+  return t?.status === "live" && t.joints ? Object.fromEntries(Object.entries(t.joints).map(([k, v]) => [k, v.value_deg])) : null;
+}
+
+export function IssModel({ mission }: { mission: MutableRefObject<MissionState> }) {
+  const metal = useMemo(() => new THREE.MeshStandardMaterial({ color: "#c9ccd3", metalness: 0.55, roughness: 0.45 }), []);
+  const array = useMemo(() => new THREE.MeshStandardMaterial({ color: "#b5863a", metalness: 0.35, roughness: 0.55, side: THREE.DoubleSide }), []);
+  const rad = useMemo(() => new THREE.MeshStandardMaterial({ color: "#eef0f4", metalness: 0.1, roughness: 0.8, side: THREE.DoubleSide }), []);
+  const g = useRef<Record<string, THREE.Group | null>>({});
+  const set = (k: string) => (el: THREE.Group | null) => { g.current[k] = el; };
+  // articulate every frame from the latest authoritative sample (smoothly, max 10 deg/s like upstream's rate limit)
+  useFrame((_, dt) => {
+    const j = issJoints(mission.current) ?? {};
+    const step = 10 * deg * Math.min(dt, 0.1);
+    const turn = (k: string, axis: "x" | "z") => {
+      const el = g.current[k];
+      if (!el) return;
+      const target = (j[k] ?? 0) * deg;
+      const cur = el.rotation[axis];
+      const d = Math.atan2(Math.sin(target - cur), Math.cos(target - cur));
+      el.rotation[axis] = cur + Math.max(-step, Math.min(step, d));
+    };
+    turn("sarj_port", "x"); turn("sarj_stbd", "x"); turn("trrj_port", "z"); turn("trrj_stbd", "z");
+    WINGS.forEach((w) => turn(w.key, "z"));
+  });
+  const wing = (w: (typeof WINGS)[number]) => (
+    <group key={w.key} ref={set(w.key)} position={[w.x, 0, 0]}>
+      {/* mast along z; blanket ~35 m x 12 m on one side of the truss */}
+      <mesh material={array} position={[0, 0, w.side * 19]}><boxGeometry args={[11.6, 0.08, 34]} /></mesh>
+      <mesh material={metal} position={[0, 0, w.side * 19]}><boxGeometry args={[0.35, 0.35, 35]} /></mesh>
+    </group>
+  );
+  return (
+    <group>
+      <mesh material={metal}><boxGeometry args={[109, 1.8, 1.8]} /></mesh>
+      <mesh material={metal} position={[0, 0, -3.4]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[2.1, 2.1, 52, 20]} /></mesh>
+      <mesh material={metal} position={[0, 14, -3.4]} rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[2.1, 2.1, 22, 20]} /></mesh>
+      <group ref={set("sarj_port")}>{WINGS.filter((w) => w.x < 0).map(wing)}</group>
+      <group ref={set("sarj_stbd")}>{WINGS.filter((w) => w.x > 0).map(wing)}</group>
+      <group position={[-14, 0, 0]}><group ref={set("trrj_port")}><mesh material={rad} position={[0, 0, -12]}><boxGeometry args={[3.4, 0.08, 22]} /></mesh></group></group>
+      <group position={[14, 0, 0]}><group ref={set("trrj_stbd")}><mesh material={rad} position={[0, 0, -12]}><boxGeometry args={[3.4, 0.08, 22]} /></mesh></group></group>
+    </group>
+  );
+}

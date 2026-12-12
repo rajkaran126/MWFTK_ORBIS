@@ -43,6 +43,7 @@ def public(p: dict) -> dict:
 
 def start(s, prepared: dict) -> list[tuple[str, dict]]:
     """Fresh generation of Scenario A (invalidates every old candidate/approval), then INTRO."""
+    s.operating_mode = "simulation"  # the presentation is a synthetic-scenario demonstration
     s.load_scenario("SYN-A")
     s.generation += 1
     s.revision += 1

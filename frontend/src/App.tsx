@@ -14,6 +14,7 @@ import { SystemSettings } from "./ground-station/SystemSettings";
 import { DecisionCenter } from "./ground-station/DecisionCenter";
 import { DigitalTwin } from "./ground-station/DigitalTwin";
 import { PresentationMode } from "./ground-station/PresentationMode";
+import { LiveMonitoring } from "./ground-station/LiveMonitoring";
 
 export function App() {
   return (
@@ -27,6 +28,7 @@ export function App() {
         <Route path="decision" element={<DecisionCenter />} />
         <Route path="digital-twin" element={<DigitalTwin />} />
         <Route path="presentation" element={<PresentationMode />} />
+        <Route path="live" element={<LiveMonitoring />} />
         <Route path="analytics" element={<Analytics />} />
         <Route path="logs" element={<EventLogs />} />
         <Route path="settings" element={<SystemSettings />} />

@@ -36,10 +36,14 @@ ClientRole = Literal["simulator", "ground_station", "home", "observer"]
 # Which connection roles may issue which commands. Operator authority = ground station.
 OPERATOR_COMMANDS = {"PLAY", "PAUSE", "SET_TIME_SCALE", "LOAD_SCENARIO", "RESET_SCENARIO", "SEEK_SIMULATION", "REQUEST_CAMERA",
                      "ASSESS_DECISION", "SIMULATE_CANDIDATE", "APPROVE_MANOEUVRE", "REJECT_MANOEUVRE",
-                     "PAUSE_PRESENTATION", "RESUME_PRESENTATION", "NEXT_PRESENTATION_STAGE", "EXIT_PRESENTATION"}
+                     "PAUSE_PRESENTATION", "RESUME_PRESENTATION", "NEXT_PRESENTATION_STAGE", "EXIT_PRESENTATION",
+                     "SET_OPERATING_MODE"}
 PRESENTATION_COMMANDS = {"PAUSE_PRESENTATION", "RESUME_PRESENTATION", "NEXT_PRESENTATION_STAGE", "EXIT_PRESENTATION"}
-CAMERA_MODES = {"global", "network", "follow", "conjunction", "comparison", "execution", "free", "cinematic"}
-ANY_CONTROL_ROLE = {"SELECT_OBJECT", "SELECT_CONJUNCTION"}
+CAMERA_MODES = {"global", "network", "follow", "conjunction", "comparison", "execution", "free", "cinematic", "live_follow"}
+OPERATING_MODES = ("simulation", "live_monitoring")
+# Hypothetical manoeuvre experimentation never touches actual spacecraft monitoring:
+SIMULATION_ONLY = {"SIMULATE_CANDIDATE", "APPROVE_MANOEUVRE", "ASSESS_DECISION"}
+ANY_CONTROL_ROLE = {"SELECT_OBJECT", "SELECT_CONJUNCTION", "LIVE_SELECT"}
 # Defined in the protocol, implemented in later phases. Rejected honestly until then.
 NOT_YET: dict[str, str] = {}  # every protocol command is implemented (START_PRESENTATION is async: websocket layer)
 TRAJECTORY_SAMPLES = 180
@@ -110,6 +114,11 @@ class MissionSession:
     dv_used_m_s: float = 0.0
     models_ready: Callable[[], bool] = lambda: False
     presentation: dict = field(default_factory=director.idle)
+    # Live monitoring (public data). Separate from the simulation branch: own UTC clock, own objects.
+    operating_mode: str = "simulation"
+    live_selected: int | None = None
+    live_track: list = field(default_factory=list)
+    live_monitor: object = None
 
     # ---------------------------------------------------------------- scenario / physics
     def load_scenario(self, scenario_id: str) -> None:
@@ -247,6 +256,8 @@ class MissionSession:
             "events": self.events[-50:],
             **self.decision_state(),
             "presentation": director.public(self.presentation),
+            "operating_mode": self.operating_mode,
+            "live": self.live_snapshot(),
             **self.state_payload(),
         }
 
@@ -307,6 +318,11 @@ class MissionSession:
         p, c = cmd.payload, self.clock
         if self.presentation.get("active") and cmd.type in ("LOAD_SCENARIO", "RESET_SCENARIO", "SEEK_SIMULATION"):
             raise CommandError("a presentation is running — exit or restart the presentation first")
+        if cmd.type in SIMULATION_ONLY and self.operating_mode != "simulation":
+            raise CommandError(f"{cmd.type} works on synthetic scenarios only — switch to Simulation mode "
+                               "(hypothetical manoeuvres are kept separate from live spacecraft monitoring)")
+        if cmd.type in ("SET_OPERATING_MODE", "LIVE_SELECT"):
+            return self._live_command(cmd)
         if cmd.type in PRESENTATION_COMMANDS:
             try:
                 return director.command(self, cmd.type)
@@ -374,6 +390,50 @@ class MissionSession:
             return [("CLOCK_UPDATE", {"clock": c.to_dict()})]
         return [("STATE_UPDATE", {**self.state_payload(), "selected_object": self.selected_object,
                                   "selected_conjunction": self.selected_conjunction})]
+
+    # ---------------------------------------------------------------- live monitoring (God's Eye View integration)
+    def live_snapshot(self) -> dict:
+        m = self.live_monitor
+        if m is None:
+            return {"available": False}
+        sel = m.entry(self.live_selected) if self.live_selected is not None else None
+        out = {"available": True, **m.meta(), "selected": self.live_selected, "selected_entry": sel,
+               "track": self.live_track, "track_provenance": "propagated_estimate (SGP4 forecast of one orbit)"}
+        if self.operating_mode == "live_monitoring":
+            out["entries"] = m.entries
+        return out
+
+    def live_catalogue_event(self) -> tuple[str, dict]:
+        return ("LIVE_CATALOGUE", self.live_snapshot())
+
+    def _live_command(self, cmd: Command) -> list[tuple[str, dict]]:
+        p, m = cmd.payload, self.live_monitor
+        if cmd.type == "SET_OPERATING_MODE":
+            mode = p.get("mode")
+            if mode not in OPERATING_MODES:
+                raise CommandError(f"mode must be one of {list(OPERATING_MODES)}")
+            if mode == "live_monitoring" and self.presentation.get("active"):
+                raise CommandError("a presentation is running — exit it before switching to live monitoring")
+            if mode == "live_monitoring" and (m is None or not m.entries):
+                raise CommandError("live catalogue not loaded yet (see provider status)")
+            if mode == "live_monitoring":
+                self.clock.running = False  # the simulation clock holds; live mode runs on the UTC clock
+            self.operating_mode = mode
+            self.revision += 1
+            self.log("MODE_CHANGED", f"Operating mode: {mode.replace('_', ' ')}", command_id=cmd.command_id)
+            return [("MODE_CHANGED", {"operating_mode": mode, "clock": self.clock.to_dict(), "live": self.live_snapshot()})]
+        # LIVE_SELECT
+        nid = p.get("norad_id")
+        if nid is None:
+            self.live_selected, self.live_track = None, []
+        else:
+            if not isinstance(nid, int) or m is None or m.entry(nid) is None:
+                raise CommandError(f"unknown catalogue object {nid!r}")
+            self.live_selected, self.live_track = nid, m.track(nid)
+        self.revision += 1
+        e = m.entry(nid) if nid is not None and m else None
+        self.log("LIVE_SELECTED", f"Live selection: {e['name']} (NORAD {nid})" if e else "Live selection cleared", command_id=cmd.command_id)
+        return [("LIVE_SELECTED", {"selected": self.live_selected, "selected_entry": e, "track": self.live_track})]
 
     # ---------------------------------------------------------------- Phase 06: decisions, twin, approvals
     def _primary_secondary(self):

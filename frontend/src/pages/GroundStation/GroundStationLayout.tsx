@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { NavLink, Outlet } from "react-router-dom";
+import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { MissionControls } from "../../components/MissionControls";
 import { useMission } from "../../providers/MissionProvider";
 import { useReadiness } from "../../hooks/useReadiness";
@@ -9,6 +9,7 @@ import "../../ground-station/gs.css";
 export const GS_MODULES = [
   { path: "presentation", label: "Presentation Mode", icon: "▶" },
   { path: "", label: "Mission Overview", icon: "◎" },
+  { path: "live", label: "Live Monitoring", icon: "◉" },
   { path: "cdm", label: "CDM Intelligence", icon: "≡" },
   { path: "prediction", label: "AI Risk Prediction", icon: "∿" },
   { path: "decision", label: "Decision Center", icon: "◇" },
@@ -39,12 +40,32 @@ function TopBar() {
       {item("Rate", clock ? (clock.running ? `${clock.time_scale}×` : "paused") : "—")}
       {item("Latency", latencyMs == null ? "N/A" : <span className="mono">{latencyMs.toFixed(1)} ms</span>)}
       {item("Models", models === null ? (ready === "error" ? "unknown" : "…") : models === "ok" ? "ready" : "not available", models === "ok" ? "ok" : "warn")}
-      {item("Mode", session?.presentation?.active ? `Presentation · ${session.presentation.state.replace(/_/g, " ").toLowerCase()}` : "Research", session?.presentation?.active ? "warn" : undefined)}
+      {session?.operating_mode === "live_monitoring" && item("Live UTC", <LiveUtc />, "ok")}
+      {item("Mode", session?.operating_mode === "live_monitoring" ? "Live monitoring" : session?.presentation?.active ? `Presentation · ${session.presentation.state.replace(/_/g, " ").toLowerCase()}` : "Research", session?.presentation?.active ? "warn" : undefined)}
     </header>
   );
 }
 
+function LiveUtc() {
+  const { live } = useMission();
+  const [, tick] = useState(0);
+  useEffect(() => { const id = setInterval(() => tick((n) => n + 1), 500); return () => clearInterval(id); }, []);
+  if (!live) return <span className="mono">…</span>;
+  const t = new Date(live.payload.unix * 1000 + (performance.now() - live.receivedAt));
+  return <span className="mono">{t.toISOString().slice(11, 19)}</span>;
+}
+
+/** Agent-initiated workspace navigation (UI_NAVIGATE from the server, validated there). */
+function useAgentNavigation() {
+  const { navigate: req } = useMission();
+  const nav = useNavigate();
+  useEffect(() => {
+    if (req) nav(`/ground-station/${req.page === "overview" ? "" : req.page}`.replace(/\/$/, ""));
+  }, [req?.at]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
 export function GroundStationLayout() {
+  useAgentNavigation();
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem("vyoma.gsNav") === "collapsed");
   useEffect(() => localStorage.setItem("vyoma.gsNav", collapsed ? "collapsed" : "open"), [collapsed]);
   return (

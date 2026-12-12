@@ -77,6 +77,7 @@ export function MissionProvider({ children }: { children: ReactNode }) {
       ws.onmessage = (e) => {
         const msg = JSON.parse(e.data) as ServerEvent;
         if (msg.type === "SESSION_SNAPSHOT" || msg.type === "SCENARIO_CHANGED" || msg.type === "SIMULATION_RESET" || msg.type === "MANOEUVRE_EXECUTED") {
+          if (msg.type === "SESSION_SNAPSHOT") setState((s) => ({ ...s, live: null }));
           if (msg.type !== "SESSION_SNAPSHOT" && (msg.seq ?? 0) <= lastSeq) return;
           return applySnapshot(msg.payload as SessionSnapshot, msg);
         }
@@ -111,6 +112,17 @@ export function MissionProvider({ children }: { children: ReactNode }) {
               return s.session ? { ...next, session: { ...s.session, predictions: [...(s.session.predictions ?? []), msg.payload].slice(-20) } } : next;
             case "DECISION_UPDATED": case "CANDIDATE_VALIDATED": case "MANOEUVRE_AUTHORISED": case "MANOEUVRE_REJECTED":
               return s.session ? { ...next, session: { ...s.session, ...(msg.payload as DecisionState), revision: msg.revision ?? s.session.revision } } : next;
+            case "MODE_CHANGED":
+              return s.session ? { ...next, clock: msg.payload.clock ?? s.clock, live: msg.payload.operating_mode === "simulation" ? null : s.live,
+                session: { ...s.session, operating_mode: msg.payload.operating_mode, live: msg.payload.live } } : next;
+            case "LIVE_CATALOGUE":
+              return s.session ? { ...next, session: { ...s.session, live: msg.payload } } : next;
+            case "LIVE_SELECTED":
+              return s.session ? { ...next, session: { ...s.session, live: { ...(s.session.live ?? { available: true }), ...msg.payload } } } : next;
+            case "LIVE_STATE":
+              return { ...next, live: { payload: msg.payload, receivedAt: performance.now(), prev: s.live?.payload.catalogue_version === msg.payload.catalogue_version ? s.live?.payload : undefined } };
+            case "UI_NAVIGATE":
+              return { ...next, navigate: { page: msg.payload.page, at: Date.now() } };
             case "PRESENTATION_STAGE_CHANGED":
               return s.session ? { ...next, presentationAt: performance.now(), session: { ...s.session, presentation: msg.payload.presentation } } : next;
             case "CAMERA_REQUESTED":

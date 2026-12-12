@@ -26,6 +26,11 @@ class Settings(BaseSettings):
     vyoma_operator_token: str = "change-me"
     vyoma_state_hz: float = 10.0
     vyoma_allow_public_clients: bool = False  # private-network-only by default (LAN demo)
+    # Live monitoring (God's Eye View integration)
+    vyoma_live_groups: str = "stations,visual,gps-ops,weather,science,geo"  # CelesTrak GP groups
+    vyoma_live_autoload: bool = True          # load the catalogue at startup (tests turn this off: no provider calls)
+    vyoma_live_state_hz: float = 1.0          # SGP4 estimate broadcast rate (clients interpolate between samples)
+    vyoma_iss_telemetry_enabled: bool = False  # NASA ISSLive publishes no terms of use: opt-in only
 
     @property
     def operator_token_is_default(self) -> bool:

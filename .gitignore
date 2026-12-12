@@ -38,3 +38,5 @@ frontend/public/assets/sky/*.jpg
 
 # Raw benchmark results (contain machine hostname / browser details) - summarised in docs/TEST_REPORT.md
 data/benchmarks/
+# Provider caches (CelesTrak GP/SATCAT) - re-fetched per provider policy
+data/cache/

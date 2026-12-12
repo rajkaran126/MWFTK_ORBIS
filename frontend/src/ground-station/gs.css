@@ -123,3 +123,10 @@ b.ok { color: #15803d; } b.bad { color: #b42318; } b.warn { color: #b45309; }
 @keyframes presReveal { from { opacity: 0; letter-spacing: .6em; } to { opacity: 1; } }
 .pres-ready { margin-top: 12px; }
 @media (prefers-reduced-motion: reduce) { .pres-auth-btn, .pres-reveal { animation: none; } }
+
+/* Live monitoring (God's Eye View integration) */
+.live .seg { display: inline-flex; gap: 0; } .live .seg .btn { border-radius: 0; } .live .seg .btn:first-child { border-radius: 6px 0 0 6px; } .live .seg .btn:last-child { border-radius: 0 6px 6px 0; }
+.live-clock { font-size: 13px; padding: 4px 10px; background: #eef7f0; border-radius: 6px; color: #1d6b37; }
+.live-table tr.sel td { background: #f1ecfb; }
+.live-table tbody { display: block; max-height: 420px; overflow-y: auto; } .live-table thead, .live-table tbody tr { display: table; width: 100%; table-layout: fixed; }
+.iss-tel { margin-top: 10px; border-top: 1px solid #e3e6ee; padding-top: 8px; }

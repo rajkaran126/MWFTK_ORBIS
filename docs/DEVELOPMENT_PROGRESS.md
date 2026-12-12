@@ -399,3 +399,15 @@ Suggested commit: `feat(phase-07): server-driven 150-second presentation mode wi
   - Presentation 149.6 s.
 - **Not yet measured (needs the user's hardware)**: RTX 4050 FPS at High and Ultra, GPU memory, the two-laptop checklist and cross-machine round trip.
 - **Bug found while testing**: an early benchmark measured disconnect detection as 10 s. That was the client library's polite close timeout; an abrupt drop measures 2.1 ms. The CPU sampler also needed a persistent process object.
+
+
+## Extension — God's Eye View integration (live monitoring) — PASS (agent model and RTX measurement pending)
+
+See [GODS_EYE_VIEW_INTEGRATION.md](GODS_EYE_VIEW_INTEGRATION.md).
+
+- Upstream commit pinned: `c4c9ecc3`.
+- **Built:** CelesTrak OMM/SATCAT provider with compliant caching; vectorised SGP4 in VYOMA's frame; classification port; opt-in ISSLive relay; authoritative live monitor (UTC clock, catalogue versions, 1 Hz shared states); operating modes isolated from the simulation branch; SENTINEL tool layer; Live Monitoring workspace; simulator live layer (instancing, live follow, procedural articulated ISS).
+- **Measured:** 848 real objects; ISS at 418.9 km and 7.667 km/s; SGP4 for all objects in 0.69 ms; 60 FPS with 848 objects on Intel UHD.
+- **Tests:** pytest 94, vitest 26.
+- **Bugs found and fixed:** geodetic altitude broke at the poles (cos-latitude singularity); live-follow focus lagged about 100 km behind a 7.7 km/s target.
+- **Pending:** the Gemini Live agent (awaiting the SENTINEL spec and a key), enabling ISSLive (your decision), and RTX 4050 FPS.

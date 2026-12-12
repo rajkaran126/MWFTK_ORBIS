@@ -1,0 +1,152 @@
+import { useEffect, useMemo, useState } from "react";
+import { useMission, useMissionCommand } from "../providers/MissionProvider";
+import type { LiveEntry } from "../types/mission";
+
+const FRESH_TONE: Record<string, string> = { fresh: "pass", aging: "warn", stale: "fail", future_epoch: "fail" };
+const ago = (s: number | null | undefined) => s == null ? "—" : s < 120 ? `${Math.round(s)} s` : s < 7200 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`;
+
+function useNow(ms = 500) {
+  const [, set] = useState(0);
+  useEffect(() => { const id = setInterval(() => set((n) => n + 1), ms); return () => clearInterval(id); }, [ms]);
+}
+
+/** Live monitoring of PUBLIC spacecraft data. Everything shown comes from the server's single live monitor. */
+export function LiveMonitoring() {
+  useNow();
+  const m = useMission();
+  const send = useMissionCommand();
+  const s = m.session;
+  const live = s?.live;
+  const mode = s?.operating_mode ?? "simulation";
+  const [q, setQ] = useState("");
+  const [cls, setCls] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  const entries = live?.entries ?? [];
+  const rows = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    return entries.filter((e) => (!cls || e.class === cls) && (!t || e.name.toLowerCase().includes(t) || String(e.norad_id) === t || (e.cospar_id ?? "").toLowerCase() === t)).slice(0, 200);
+  }, [entries, q, cls]);
+  if (!s) return <section className="gs-panel"><h1>Live Monitoring</h1><p className="muted">Waiting for the mission server…</p></section>;
+
+  const act = async (type: Parameters<typeof send>[0], payload: Record<string, unknown> = {}) => {
+    setMsg(null);
+    const r = await send(type, payload);
+    if (!r.ok) setMsg(r.reason ?? "rejected");
+  };
+  const st = m.live?.payload;
+  const utc = st ? new Date(st.unix * 1000 + (performance.now() - (m.live?.receivedAt ?? performance.now()))) : null;
+  const sel = live?.selected_entry ?? null;
+  const est = st?.selected && st.selected.norad_id === sel?.norad_id ? st.selected : null;
+  const colors = live?.class_colors ?? {};
+
+  return (
+    <div className="pred live">
+      <section className="gs-panel">
+        <header className="panel-head">
+          <h1>Live Monitoring</h1>
+          <span className="tag">PUBLIC DATA · PUBLISHED ELEMENTS + SGP4 ESTIMATES · NOT CDMs</span>
+        </header>
+        <div className="panel-tools">
+          <div className="seg" role="group" aria-label="Operating mode">
+            <button className={`btn${mode === "simulation" ? " primary" : ""}`} onClick={() => act("SET_OPERATING_MODE", { mode: "simulation" })}>Simulation (synthetic)</button>
+            <button className={`btn${mode === "live_monitoring" ? " primary" : ""}`} disabled={!live?.objects} onClick={() => act("SET_OPERATING_MODE", { mode: "live_monitoring" })}>Live monitoring (UTC)</button>
+          </div>
+          <span className="mono live-clock">{mode === "live_monitoring" ? (utc ? `${utc.toISOString().slice(0, 19).replace("T", " ")} UTC` : "waiting for first state…") : "simulation clock in use"}</span>
+          <button className="btn" disabled={live?.loading} onClick={() => act("LIVE_REFRESH")}>{live?.loading ? "Refreshing…" : "Refresh catalogue"}</button>
+        </div>
+        {msg && <p className="warn-text">{msg}</p>}
+        <p className="muted small">Live mode shows published orbital elements and positions VYOMA estimates from them with SGP4 on the UTC clock — the same samples on both laptops.
+          The synthetic simulation, its clock and any hypothetical manoeuvres are kept separate. No collision probability or CDM is derived from this catalogue.</p>
+      </section>
+
+      <div className="cdm-grid">
+        <section className="gs-panel">
+          <h2>Catalogue &amp; data freshness</h2>
+          {!live?.available ? <p className="muted">Live monitor unavailable.</p> : (
+            <>
+              <div className="kpis">
+                <div className="kpi"><span>Catalogue version</span><b className="mono">{live.catalogue_version ?? "not loaded"}</b></div>
+                <div className="kpi"><span>Objects</span><b className="mono">{live.objects ?? 0}</b></div>
+                <div className="kpi"><span>Element freshness</span><b className="small">{Object.entries(live.freshness ?? {}).map(([k, v]) => `${v} ${k}`).join(" · ") || "—"}</b></div>
+              </div>
+              <p className="muted small">{live.freshness_rule}. CelesTrak re-fetch at most every 2 h (cache 6 h; SATCAT 24 h){live.provider?.throttled_until ? " · provider is throttling — serving cached data" : ""}.</p>
+              <div className="constraints">{Object.entries(live.classes ?? {}).map(([k, v]) => <span key={k} className="chip" style={{ borderLeft: `4px solid ${colors[k] ?? "#999"}` }}>{k} {v}</span>)}</div>
+              <table className="log-table"><thead><tr><th>Group</th><th>Records</th><th>Source</th><th>Age</th><th>Status</th></tr></thead>
+                <tbody>{(live.feeds ?? []).map((f) => <tr key={f.group}><td className="mono">{f.group}</td><td className="mono">{f.records}</td><td>{f.source}</td><td className="mono">{ago(f.age_s)}</td>
+                  <td className="small">{f.error ? <span className="warn-text">{f.error}</span> : "ok"}{f.satcat_error ? <span className="muted"> · SATCAT: {f.satcat_error}</span> : ""}</td></tr>)}</tbody></table>
+            </>)}
+        </section>
+
+        <section className="gs-panel">
+          <h2>Selected spacecraft</h2>
+          {!sel ? <p className="muted">Select an object from the catalogue below.</p> : (
+            <>
+              <h3>{sel.name} <span className="mono muted">NORAD {sel.norad_id}</span></h3>
+              <div className="panel-tools">
+                <button className="btn primary" disabled={mode !== "live_monitoring"} onClick={async () => { await act("LIVE_SELECT", { norad_id: sel.norad_id }); await act("REQUEST_CAMERA", { mode: "live_follow" }); }}>Track on simulator</button>
+                <button className="btn" onClick={() => act("LIVE_SELECT", { norad_id: null })}>Clear</button>
+              </div>
+              <dl className="kv">
+                <dt>Class</dt><dd><span className="chip" style={{ borderLeft: `4px solid ${colors[sel.class] ?? "#999"}` }}>{sel.class}</span></dd>
+                <dt>COSPAR</dt><dd className="mono">{sel.cospar_id ?? "—"}</dd>
+                <dt>SATCAT</dt><dd className="small">{sel.satcat ? `${sel.satcat.OBJECT_TYPE ?? "?"} · owner ${sel.satcat.OWNER ?? "?"} · launched ${sel.satcat.LAUNCH_DATE ?? "?"} · status ${sel.satcat.OPS_STATUS_CODE || "unknown"}` : "no SATCAT record"}</dd>
+                <dt>Published elements</dt><dd className="small mono">{sel.element_set.format} epoch {sel.element_set.epoch_utc.slice(0, 19)}Z · i {sel.element_set.inclination_deg}° · e {sel.element_set.eccentricity.toFixed(5)} · n {sel.element_set.mean_motion_rev_day} rev/d</dd>
+                <dt>Element age</dt><dd><span className={`chip chip-${FRESH_TONE[sel.freshness]}`}>{sel.freshness}</span> <span className="mono">{(est?.epoch_age_days ?? sel.epoch_age_days).toFixed(2)} d</span></dd>
+              </dl>
+              <h3>Estimated state <span className="tag">PROPAGATED ESTIMATE · SGP4</span></h3>
+              {est ? (
+                <dl className="kv">
+                  <dt>At (UTC)</dt><dd className="mono">{est.utc.slice(0, 19)}Z</dd>
+                  <dt>Latitude / longitude</dt><dd className="mono">{est.latitude_deg.toFixed(3)}°, {est.longitude_deg.toFixed(3)}°</dd>
+                  <dt>Altitude (WGS-84)</dt><dd className="mono">{est.altitude_km.toFixed(1)} km</dd>
+                  <dt>Speed (inertial)</dt><dd className="mono">{est.speed_km_s.toFixed(3)} km/s</dd>
+                  <dt>Element set</dt><dd className="mono">{est.element_set_version}</dd>
+                </dl>) : <p className="muted small">{mode === "live_monitoring" ? "Waiting for the next 1 Hz state…" : "Switch to live monitoring for estimates."}</p>}
+              {est && <p className="muted small">{est.accuracy_note}</p>}
+              {sel.norad_id === 25544 && <IssPanel />}
+            </>)}
+        </section>
+      </div>
+
+      <section className="gs-panel">
+        <h2>Spacecraft catalogue</h2>
+        <div className="panel-tools">
+          <input placeholder="Search name, NORAD or COSPAR…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search catalogue" />
+          <select value={cls} onChange={(e) => setCls(e.target.value)} aria-label="Class filter">
+            <option value="">All classes</option>{Object.keys(live?.classes ?? {}).map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+          <span className="muted small">{rows.length}{rows.length === 200 ? "+" : ""} shown of {entries.length}{mode !== "live_monitoring" ? " · switch to live monitoring to load the catalogue" : ""}</span>
+        </div>
+        <table className="log-table live-table"><thead><tr><th>Name</th><th>NORAD</th><th>Class</th><th>Element epoch age</th><th>Groups</th></tr></thead>
+          <tbody>{rows.map((e: LiveEntry) => (
+            <tr key={e.norad_id} className={e.norad_id === live?.selected ? "sel" : ""} onClick={() => act("LIVE_SELECT", { norad_id: e.norad_id })} style={{ cursor: "pointer" }}>
+              <td>{e.name}</td><td className="mono">{e.norad_id}</td>
+              <td><span className="chip" style={{ borderLeft: `4px solid ${colors[e.class] ?? "#999"}` }}>{e.class}</span></td>
+              <td><span className={`chip chip-${FRESH_TONE[e.freshness]}`}>{e.epoch_age_days.toFixed(2)} d</span></td>
+              <td className="small muted">{e.groups.join(", ")}</td></tr>))}</tbody></table>
+      </section>
+
+      <section className="gs-panel">
+        <h2>Data provenance &amp; attribution</h2>
+        <ul className="small">{(live?.attribution ?? []).map((a) => <li key={a.source}><b>{a.source}</b> — {a.use}. <span className="muted">{a.terms}</span></li>)}</ul>
+      </section>
+    </div>
+  );
+}
+
+function IssPanel() {
+  const m = useMission();
+  const t = m.live?.payload.iss_telemetry;
+  return (
+    <div className="iss-tel">
+      <h3>ISS public telemetry <span className="tag">PUBLIC TELEMETRY · NASA ISSLIVE</span></h3>
+      {!t ? <p className="muted small">No state received yet.</p>
+        : t.status === "disabled" ? <p className="muted small">Not enabled. NASA's ISSLive feed publishes no terms of use, so VYOMA connects only when the operator sets VYOMA_ISS_TELEMETRY_ENABLED=1. The ISS model then uses a nominal pose.</p>
+        : (
+          <>
+            <p className="small">Status: <b>{t.status}</b>{t.signal_age_s != null ? ` · station clock ${t.signal_age_s.toFixed(0)} s ago` : ""} · {t.detail}</p>
+            <table className="log-table"><tbody>{Object.entries(t.joints ?? {}).map(([k, j]) => <tr key={k}><td className="small">{j.label}</td><td className="mono">{j.value_deg.toFixed(2)}°</td></tr>)}</tbody></table>
+          </>)}
+    </div>
+  );
+}

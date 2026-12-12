@@ -45,7 +45,7 @@ export function SpaceSimulator() {
     }, 250);
     const key = (e: KeyboardEvent) => {
       const n = Number(e.key);
-      if (n >= 1 && n <= 8 && !(e.target instanceof HTMLInputElement)) setMode(CAMERA_MODES[n - 1].id);
+      if (n >= 1 && n <= 9 && !(e.target instanceof HTMLInputElement)) setMode(CAMERA_MODES[n - 1].id);
     };
     addEventListener("keydown", key);
     return () => { clearInterval(id); clearInterval(camId); removeEventListener("keydown", key); };
@@ -87,7 +87,9 @@ export function SpaceSimulator() {
         </div>
         <div className="hud-time mono">{clock ? formatSimTime(clock.sim_time) : "T+--:--:--"} · {clock?.running ? `${clock.time_scale}×` : "paused"}</div>
         <div className="hud-sub mono">{session?.scenario && clock ? simUtc(session.scenario.epoch_utc, clock.sim_time) : ""} (simulated UTC)</div>
-        <div className="hud-tag">SYNTHETIC SCENARIO — {session?.scenario?.name ?? "none"} · Research mode</div>
+        {session?.operating_mode === "live_monitoring"
+          ? <div className="hud-tag live-tag">LIVE MONITORING — public data · SGP4 estimates from published elements · UTC</div>
+          : <div className="hud-tag">SYNTHETIC SCENARIO — {session?.scenario?.name ?? "none"} · Research mode</div>}
       </header>
 
       <aside className="hud hud-tr">
@@ -131,6 +133,7 @@ export function SpaceSimulator() {
         <div className="hud-perf mono">{perf && perf.frames ? `${perf.fps.toFixed(0)} FPS · min ${perf.minFps.toFixed(0)} · p95 ${perf.p95FrameMs.toFixed(1)} ms` : "measuring FPS…"}</div>
       </aside>
 
+      {session?.operating_mode === "live_monitoring" ? <LiveHud /> : (
       <section className="hud hud-bl">
         <div className="hud-objs">
           {meta.map((m) => (
@@ -165,9 +168,10 @@ export function SpaceSimulator() {
         </div>
         {(mode === "comparison" || mode === "execution") && <div className="hud-note">Candidate and executed manoeuvre trajectories arrive in Phase 06.</div>}
       </section>
+      )}
 
       <footer className="hud hud-br mono">
-        Clock is controlled from the Ground Station · keys 1–8 switch camera
+        Clock is controlled from the Ground Station · keys 1–9 switch camera
       </footer>
     </div>
   );
@@ -208,5 +212,28 @@ function PresentationOverlay() {
       </div>
       {p.state === "COMPLETE" && <div className="pres-final-sim"><div>VYOMA</div><span>PREDICT. DECIDE. VALIDATE.</span></div>}
     </>
+  );
+}
+
+/** Selected live object: the server's SGP4 estimate (same numbers as the ground station). */
+function LiveHud() {
+  const m = useMission();
+  const live = m.session?.live;
+  const est = m.live?.payload.selected;
+  const e = live?.selected_entry;
+  const utc = m.live ? new Date(m.live.payload.unix * 1000 + (performance.now() - m.live.receivedAt)) : null;
+  return (
+    <section className="hud hud-bl" aria-label="Live selection">
+      <div className="mono small">{utc ? `${utc.toISOString().slice(0, 19).replace("T", " ")} UTC` : "waiting for live state…"} · catalogue {live?.catalogue_version ?? "—"} · {live?.objects ?? 0} objects</div>
+      {!e ? <div className="small">Select a spacecraft on the ground station (Live Monitoring), then press 9 to follow it.</div> : (
+        <>
+          <div><b>{e.name}</b> <span className="mono">NORAD {e.norad_id}</span> · {e.class}</div>
+          {est && est.norad_id === e.norad_id ? (
+            <div className="mono small">alt {est.altitude_km.toFixed(1)} km · {est.speed_km_s.toFixed(3)} km/s · lat {est.latitude_deg.toFixed(2)}° lon {est.longitude_deg.toFixed(2)}°</div>
+          ) : <div className="small">estimate pending…</div>}
+          <div className="small">Elements {e.element_set.format} epoch {e.element_set.epoch_utc.slice(0, 16)}Z · age {e.epoch_age_days.toFixed(2)} d ({e.freshness}) · propagated estimate, not an observation</div>
+          {e.norad_id === 25544 && <div className="small">ISS model: {m.live?.payload.iss_telemetry.status === "live" ? "articulated from NASA ISSLive joint telemetry" : "nominal pose (public telemetry not available)"}</div>}
+        </>)}
+    </section>
   );
 }

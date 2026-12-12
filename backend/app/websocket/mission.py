@@ -61,6 +61,9 @@ async def simulation_loop(app, hz: float) -> None:
     """The single authoritative tick: advance the shared clock, then broadcast state."""
     period = 1.0 / hz
     last = time.monotonic()
+    from app.core.config import get_settings
+    live_period = 1.0 / max(0.2, get_settings().vyoma_live_state_hz)
+    next_live = 0.0
     while True:
         await asyncio.sleep(period)
         now = time.monotonic()
@@ -85,6 +88,24 @@ async def simulation_loop(app, hz: float) -> None:
                 log.exception("presentation tick failed", extra={"ctx": {"session": session.session_id}})
             await hub.broadcast(session, "STATE_UPDATE", session.state_payload())
             await flush_events(hub, session)
+        # Live monitoring: ONE SGP4 evaluation on the UTC clock, the same samples to every live client.
+        monitor = getattr(app.state, "live", None)
+        if monitor is not None and now >= next_live:
+            next_live = now + live_period
+            live_sessions = [s for s in app.state.sessions.all() if s.operating_mode == "live_monitoring"]
+            if live_sessions and monitor.version:
+                try:
+                    monitor.compute()
+                    for s in live_sessions:
+                        payload = monitor.state_payload(s.live_selected)
+                        if payload:
+                            await hub.broadcast(s, "LIVE_STATE", payload)
+                except Exception:
+                    log.exception("live state failed")
+            if live_sessions:
+                monitor.iss.start()
+            elif monitor.iss._task is not None:
+                await monitor.iss.stop()
 
 
 async def _run_prediction(ws, hub, session, cmd, role) -> None:
@@ -110,6 +131,27 @@ async def _run_prediction(ws, hub, session, cmd, role) -> None:
         await flush_events(hub, session)
         return
     await publish(ws.app, res)
+
+
+async def _live_refresh(ws, hub, session, cmd, role) -> None:
+    """Operator-requested catalogue refresh. The provider still enforces CelesTrak's minimum re-fetch interval."""
+    base = {"command_id": cmd.command_id, "type": cmd.type}
+    if role != "ground_station":
+        await hub.send(ws, session, "COMMAND_REJECTED", {**base, "reason": "LIVE_REFRESH requires the ground-station operator role"})
+        return
+    monitor = ws.app.state.live
+    if monitor.loading:
+        await hub.send(ws, session, "COMMAND_REJECTED", {**base, "reason": "catalogue refresh already in progress"})
+        return
+    await hub.send(ws, session, "COMMAND_ACK", {**base, "status": "refreshing"})
+    meta = await monitor.refresh(force=True)
+    for s in ws.app.state.sessions.all():
+        s.log("LIVE_CATALOGUE", f"Live catalogue {meta['catalogue_version']}: {meta['objects']} objects "
+              + ", ".join(f"{f['group']} {f['source']}" for f in meta["feeds"]), command_id=cmd.command_id)
+        if s.live_selected is not None:
+            s.live_track = monitor.track(s.live_selected)
+        await hub.broadcast(s, *s.live_catalogue_event())
+        await flush_events(hub, s)
 
 
 async def _start_presentation(ws, hub, session, cmd, role) -> None:
@@ -220,6 +262,9 @@ async def mission_ws(websocket: WebSocket, session_id: str, role: str = "observe
                 await hub.send(websocket, session, "COMMAND_REJECTED", {
                     "command_id": msg.get("command_id"), "type": msg.get("type"),
                     "reason": "invalid command: " + "; ".join(e["msg"] for e in exc.errors()[:3])})
+                continue
+            if cmd.type == "LIVE_REFRESH":
+                await _live_refresh(websocket, hub, session, cmd, role)
                 continue
             if cmd.type == "START_PRESENTATION":
                 await _start_presentation(websocket, hub, session, cmd, role)

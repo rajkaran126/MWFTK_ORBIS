@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api.intelligence import router as intelligence_router
+from app.api.live import router as live_router
 from app.api.system import router as system_router
 from app.prediction.service import get_service
 from app.core.config import REPO_ROOT, get_settings
@@ -27,12 +28,22 @@ async def lifespan(app: FastAPI):
     app.state.sessions = SessionManager(settings.vyoma_default_session_id)
     app.state.hub = Hub()
     app.state.predictions = get_service()  # loads trained models in a background thread
+    from app.core.config import REPO_ROOT
+    from app.live.celestrak import CelesTrak
+    from app.live.monitor import LiveMonitor
+    app.state.live = LiveMonitor(CelesTrak(REPO_ROOT / "data" / "cache" / "celestrak"),
+                                 [g.strip() for g in settings.vyoma_live_groups.split(",") if g.strip()],
+                                 settings.vyoma_iss_telemetry_enabled)
+    live_load = asyncio.create_task(app.state.live.refresh() if settings.vyoma_live_autoload else asyncio.sleep(0))
     for s in app.state.sessions.all():
         s.models_ready = lambda: app.state.predictions.status == "ok"
+        s.live_monitor = app.state.live
     loop = asyncio.create_task(simulation_loop(app, settings.vyoma_state_hz))
     log.info("VYOMA backend started", extra={"ctx": {"session": settings.vyoma_default_session_id, "state_hz": settings.vyoma_state_hz}})
     yield
     loop.cancel()
+    live_load.cancel()
+    await app.state.live.iss.stop()
 
 
 app = FastAPI(title="VYOMA Mission Server", lifespan=lifespan)
@@ -45,6 +56,7 @@ app.add_middleware(
 )
 app.include_router(system_router)
 app.include_router(intelligence_router)
+app.include_router(live_router)
 app.include_router(ws_router)
 
 # Production/LAN mode: serve the built frontend from the same origin.

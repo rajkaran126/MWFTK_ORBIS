@@ -1,0 +1,160 @@
+# God's Eye View integration: live spacecraft monitoring in VYOMA
+
+**Reference:** https://github.com/bilawalsidhu/gods-eye-view, inspected at commit
+`c4c9ecc3c5ad6a9338bcd416d03473fb12fa6e11` (2026-12-11, "Merge pull request #2321"). It was cloned read-only into an
+isolated folder; none of its code was executed.
+**Approach:** selective adaptation into VYOMA's existing FastAPI, React, TypeScript and Three.js architecture. No Vue or CesiumJS
+application was added, and no completed VYOMA phase was rebuilt.
+
+## 1. What was inspected and what was reused
+
+| Upstream file | Findings | VYOMA use |
+|---|---|---|
+| `server/providers/space/celestrak.js` | OMM JSON GP proxy, SATCAT CSV, memory + disk cache (GP 6 h, SATCAT 24 h), serve-stale on failure, host-wide hold on 403/429 with Retry-After, per-feed hold on other failures, validation, 16 MB cap | **Policy adapted** in Python: `backend/app/live/celestrak.py`, plus a hard 2-hour minimum re-fetch interval |
+| `src/data/spaceProviderRequests.js` | Upstream URLs (`gp.php?GROUP&FORMAT=json`, `satcat/records.php?GROUP&FORMAT=CSV`) | Same endpoints |
+| `src/sources/orbitalElements.js` | OMM preferred over TLE (six-digit catalogue numbers); TLE still accepted; malformed records skipped | **Parsing rules adapted**: `backend/app/live/elements.py` (uses `sgp4.omm`) |
+| `src/layers/satellites/classify.js`, `classes.js` | Class rules (stations, imaging, nav, telecom, starlink, probes, debris) from SATCAT type and status plus name patterns | **Ported** (simplified, no UCS join): `backend/app/live/classify.py`, MIT notice included |
+| `server/providers/space/issTelemetry.js` | NASA ISSLive (Lightstreamer TLCP): item list, update decoding, station-clock signal, year-less time stamp, retry ladder, **off by default** (no terms of use) | **Protocol ported**: `backend/app/live/iss_telemetry.py`, also opt-in |
+| `src/layers/satellites/issArticulation.js` | Joint axes: SARJ about the truss axis, BGA about each mast, TRRJ radiators; rate-limited turning | **Axis convention and rate limit reused**; geometry is VYOMA's own procedural model (`frontend/src/rendering/LiveLayer.tsx`) |
+| `server/mcp/server.js` | Tool catalogue served over MCP, capped results with a `truncated` flag | **Pattern informed** the SENTINEL tool registry (`backend/app/agent/tools.py`) |
+| `src/data/satellites.js`, `satellitePass.js`, layer rendering (Cesium) | Cesium-specific rendering and observer pass prediction | Not reused (Cesium-bound; pass prediction out of scope) |
+| `DATA_SOURCES.md`, `LICENSE`, `THIRD_PARTY_NOTICES.md` | MIT covers code only; CelesTrak citation; ISSLive has no terms | Followed: see section 7 |
+
+**Preserved, not duplicated:**
+- VYOMA's TEME→J2000 conversion (`orbital_physics/sgp4_prop.py`); the vectorised propagator calls it.
+- GMST and Sun/Moon ephemerides (`earth.py`).
+- The Earth renderer, camera rig and floating origin.
+- The whole SW-5 CDM pipeline, including the 48-hour gate, which is untouched.
+
+## 2. Architecture
+
+```
+CelesTrak (OMM + SATCAT) ──► CelesTrak provider (cache · 2 h minimum · stale-serving · throttle hold)
+                                   │
+                              LiveMonitor  (ONE per server: catalogue + versions, SGP4 states on the UTC clock)
+                                   │  1 Hz LIVE_STATE (same seq, same payload to every client)
+NASA ISSLive (opt-in) ──► IssTelemetry ─┤
+                                   ▼
+            MissionSession: operating_mode (simulation | live_monitoring), live_selected, live_track
+                                   │  WebSocket
+            Space Simulator (laptop 1) ◄────────┴────────► Ground Station (laptop 2)
+```
+
+- **Two clocks:**
+  - The simulation clock (synthetic scenarios) is held while in live mode.
+  - Live mode runs on the UTC monitoring clock: the server's sample time is the reference, and clients extrapolate only between samples.
+- **Shared by both laptops:** catalogue identifiers, the catalogue version (`cat-<hash>` of every NORAD id and element-set version), each element-set version (`OMM@<epoch>`), the reference time (`utc`), every SGP4 estimate, the selected spacecraft and its track, the telemetry, the operating mode and the simulation branch (generation). There is no client-side SGP4.
+- **Rendering between samples:** markers use linear dead reckoning; the selected object uses two-body propagation, at most 2 s ahead. This is interpolation only.
+- **New commands:**
+  - `SET_OPERATING_MODE`: operator only.
+  - `LIVE_SELECT`: either laptop.
+  - `LIVE_REFRESH`: operator only; the provider still enforces the 2-hour minimum.
+  - `REQUEST_CAMERA` with `live_follow`.
+- **New events:** `MODE_CHANGED`, `LIVE_CATALOGUE`, `LIVE_STATE`, `LIVE_SELECTED`, `UI_NAVIGATE`.
+- **REST:** `/api/live/status`, `/api/live/catalogue`, `/api/live/objects/{norad}` (includes the published elements verbatim).
+
+## 3. Scientific separation
+
+| Kind | Label in payloads and UI | Source |
+|---|---|---|
+| Published orbital data | `published_orbital_elements` | CelesTrak OMM/TLE, with epoch and element-set version |
+| Position estimates | `propagated_estimate` | SGP4 (Vallado) at a UTC instant, TEME→J2000 with IAU-76 precession; accuracy note shown |
+| Received public telemetry | `public_telemetry` | NASA ISSLive (ISS joints only, opt-in) |
+| Historical CDMs | `historical_cdm` | ESA Kelvins; SW-5 pipeline and 48-hour gate unchanged |
+| Authorised current CDMs | `authorized_current_cdm` | **Not connected.** Nothing is shown or fabricated |
+| Hypothetical simulation | `hypothetical_simulation` | Synthetic scenarios and the digital twin |
+
+**Guarantees:**
+- No collision probability or CDM is derived from catalogue data.
+- `SIMULATE_CANDIDATE`, `APPROVE_MANOEUVRE` and `ASSESS_DECISION` are **refused in live mode** ("synthetic scenarios only").
+- Starting a presentation returns to Simulation mode.
+- Switching modes does not touch the simulation objects, generation or conjunction (tested).
+
+**Freshness:**
+- Per object: element epoch age, where fresh is under 3 days, aging under 7 days and stale beyond. SGP4 error grows roughly 1–3 km per day in LEO.
+- Per feed: source (network, memory, stale or none), age and error.
+- Provider throttling status is also shown.
+
+## 4. SENTINEL tool layer (agent-ready, no agent yet)
+
+`backend/app/agent/tools.py` and `/api/agent/tools` (GET returns the declarations plus Gemini-ready `functionDeclarations`).
+
+| Tool | Kind | Returns |
+|---|---|---|
+| `get_catalogue(query?, spacecraft_class?, limit?)` | read | identifiers, class, element-set version, freshness, `truncated` |
+| `identify_spacecraft(query)` | read | best matches: exact NORAD, name or COSPAR first, then prefix, then substring |
+| `get_estimated_state(norad_id)` | read | SGP4 estimate now: ECI, latitude/longitude, WGS-84 altitude, speed, accuracy note |
+| `get_data_freshness(norad_id?)` | read | element age, or catalogue and feed status |
+| `get_public_telemetry(norad_id)` | read | ISS joints if enabled and live; otherwise says plainly that none is available |
+| `get_data_provenance()` | read | data kinds, attribution, what is **not** available |
+| `select_spacecraft(norad_id)` | action | `LIVE_SELECT` on both laptops |
+| `track_spacecraft_camera(norad_id)` | action | `LIVE_SELECT` + `REQUEST_CAMERA live_follow` |
+| `navigate_workspace(page)` | action | `UI_NAVIGATE` (the ground station changes page) |
+
+**Rules:**
+- Arguments are validated: types, enums, required fields, no extra fields.
+- Read tools return the engines' numbers, and the test asserts equality with `LiveMonitor.estimate`.
+- Actions run through `MissionSession.handle()` as ground-station commands, so all checks and audit-log entries apply. Over REST they need `X-Operator-Token`.
+- Actions are limited to selection, camera and navigation. No manoeuvre, approval or presentation control is exposed.
+
+**Gemini Live itself is not implemented yet** (your decision). Wiring it means passing `gemini_function_declarations()` to the
+model, then executing returned calls with `POST /api/agent/tools/{name}`. The key would stay server-side in `.env`.
+
+## 5. GPU visualisation (Space Simulator)
+
+- **Instancing:** a single `InstancedMesh` holds every catalogue object (one draw call), coloured by class. Instance size scales with camera distance, so markers stay visible at any zoom (LOD).
+- **Selected object:** orbit track (an SGP4 forecast of one orbit, computed on the server), plus a model when the camera is close. The ISS uses a procedural model (truss, 8 solar wings, radiators) articulated from ISSLive joints when telemetry is live (rate-limited to 10°/s), otherwise a **labelled nominal pose**. Other objects use a neutral generic stand-in, never a specific spacecraft's likeness.
+- **Live follow:** camera mode 9 (`live_follow`) tracks the selected object. Its focus is locked to the authoritative position; smoothing a 7.7 km/s target lagged by about 100 km and cut inside the orbit (found and fixed during verification).
+- **Live orientation:** Earth rotation, Sun and Moon come from the live UTC sample.
+- **Unchanged:** the homepage, Earth environment, ground-station design and synthetic-simulation rendering. Live elements appear only in live mode.
+
+## 6. Validation and measured results (development PC, 2026-12-12)
+
+| Check | Result |
+|---|---|
+| Genuine data retrieval | 6 CelesTrak groups (stations, visual, gps-ops, weather, science, geo) → **848 objects**, catalogue `cat-aeb3af2f93`; SATCAT joined; 837 fresh, 6 aging, 5 stale |
+| OMM and TLE parsing | Same elements in either format give the same state to < 1 m; malformed records skipped (tests) |
+| SGP4 reference accuracy | Vallado 2006 case 00005 at t = 0: TEME position within 1e-6 km, velocity within 1e-8 km/s (test) |
+| Frame consistency | Vectorised path equals VYOMA's existing `TleObject.state_eci` to < 1 m; geodetic altitude correct at pole and equator. The J2000 z-axis lies 0.15° from the 2026 pole: precession is applied (test) |
+| Plausibility (live) | ISS at 418.9 km, 7.667 km/s (published orbit ≈ 51.63°, 15.50 rev/day) |
+| Data freshness | Per-object, per-feed and throttling status shown on the ground station, in the simulator HUD and in the tools |
+| Provider failure handling | Mocked CelesTrak: TTL, 2-hour minimum, stale-serving when offline, disk cache survives restart, 429 holds every feed, garbage rejected, invalid group refused (tests) |
+| ISS telemetry | TLCP decoding (unchanged, `^n`, `#`, `$`, percent-encoding) and year rollback tested. **Live feed not exercised**: it stays opt-in until you choose to enable it |
+| Two-client sync | Same `seq` and identical `LIVE_STATE` payload on both clients (test). Browser: both laptops showed ISS 418.9 km, 7.667 km/s, 43.01°/−3.95° at 07:15:08 UTC |
+| Gemini function calling | Declarations validated against the function-declaration schema; validation and execution tested. **No Gemini model call** (agent not built; no API key) |
+| Live / simulation isolation | Live mode refuses twin and decision commands; simulation fingerprint, generation and conjunction unchanged (test) |
+| Rendering performance | Live mode, 848 objects + ISS model: **60.0 FPS average, 59 FPS minimum, p99 17.2 ms**, 0 % frames > 33 ms (Intel UHD, 1246×734, app pane). **RTX 4050 not yet measured** |
+| Backend cost | Catalogue build from cache 236 ms; SGP4 for 848 objects 0.69 ms (p95 1.0 ms); LIVE_STATE build 0.61 ms, 46.6 KB per second per client; ISS one-orbit track 0.85 ms; catalogue entries 429 KB (sent on mode change, snapshot or refresh) |
+| Test suites | pytest **94 passed** (11 new in `tests/backend/test_live_integration.py`); vitest 26 passed |
+
+## 7. Licensing and attribution
+
+- Adapted code carries file headers naming the upstream file and commit. The full MIT notice is in `/THIRD_PARTY_NOTICES.md` and in `live/classify.py`.
+- **Not copied:** upstream branding, its ISS and Tiangong glTF models, the UCS database, the TeleGeography, OSM and FIRMS datasets, and the amateur "classified" element sets.
+- CelesTrak is cited in the UI (Live Monitoring → Data provenance) and in the docs. ISSLive is opt-in because it publishes no terms.
+
+## 8. Original VYOMA contributions in this extension
+
+- The authoritative live monitor: one SGP4 evaluation shared by all clients, catalogue versioning, operating modes and isolation from the simulation branch.
+- Vectorised SGP4 with VYOMA's frame chain; pole-safe WGS-84 geodetic conversion.
+- The live/simulation command guards and the presentation interaction.
+- The SENTINEL tool registry, its validation and its audit-logged UI actions.
+- The Live Monitoring workspace, the simulator live layer, the procedural articulated ISS model and the live-follow camera.
+- The tests, measurements and this document.
+
+## 9. Configuration (`.env`)
+
+```
+VYOMA_LIVE_GROUPS=stations,visual,gps-ops,weather,science,geo
+VYOMA_LIVE_STATE_HZ=1
+VYOMA_ISS_TELEMETRY_ENABLED=false     # opt-in: the feed publishes no terms of use
+VYOMA_LIVE_AUTOLOAD=true              # tests set false: they never contact providers
+```
+
+## 10. Known limitations
+
+- Joints come only from ISSLive. When it is off or has no signal, the ISS shows a nominal pose; there is no Sun-tracking estimate like upstream's.
+- Canadarm2 is not modelled.
+- Live mode uses one shared selection per session; there are no per-user views.
+- The catalogue is sent whole (429 KB). For the `active` group (about 10,000 objects), send it in chunks.
+- Pass prediction for a ground observer (upstream `satellitePass.js`) is not integrated.

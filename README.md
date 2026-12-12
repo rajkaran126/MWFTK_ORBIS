@@ -37,7 +37,7 @@ cd frontend; npm test
 
 # Feature guide — what VYOMA does today and why
 
-This section explains every feature built so far (Phases 00–08): what you see, why it exists, and what the
+This section explains every feature built so far (Phases 00–08 and the live-monitoring extension): what you see, why it exists, and what the
 numbers mean. Two rules apply everywhere:
 
 * **Synthetic vs historical are never mixed.** The orbital scenarios in the simulator are *synthetic*
@@ -285,6 +285,27 @@ A guided, **server-driven** run of the whole workflow. The server owns the stage
 **Controls:** start (with the operator token), pause, resume, next stage, restart (a fresh timeline that invalidates old approvals), and exit to Research Mode. The presenter's narration is shown on the ground station.
 *Why:* judges see the complete workflow in about 2.5 minutes without waiting, but nothing is faked or pre-recorded.
 Human authorisation stays mandatory. A measured run took **149.6 s** of active time, including 16.1 s while the judge decided.
+
+### 6.10 Live Monitoring (public spacecraft data)
+A second operating mode next to the synthetic simulation. The server loads **public orbital data from CelesTrak** (about 850
+objects) and estimates every position with **SGP4** once a second on a real **UTC** clock. Both laptops show exactly these
+samples.
+
+* **Ground station → Live Monitoring:**
+  * switch between Simulation and Live monitoring, and see the live UTC clock;
+  * catalogue search by name, NORAD number or COSPAR id, with a class filter;
+  * data freshness: how old each element set is, and when each provider feed was fetched;
+  * a selected-spacecraft card: published elements, estimated latitude/longitude/altitude/speed, provenance labels;
+  * ISS public telemetry (opt-in);
+  * attribution.
+* **Simulator:** every object drawn as a coloured marker (one GPU draw call), the selected object's orbit and model, a procedural ISS
+  whose solar arrays and radiators turn with NASA's public telemetry, and camera key **9** to follow the selection.
+* **Kept separate:** live mode never mixes with synthetic scenarios, historical CDMs or hypothetical manoeuvres. No collision probability or CDM is
+  derived from catalogue data.
+* **Agent-ready tools:** validated read-only functions and authorised UI actions for the planned SENTINEL agent (`/api/agent/tools`).
+
+*Why:* operators see real spacecraft with honest labels: published data, estimates and telemetry are never presented as each other.
+Details, attribution and measurements: [docs/GODS_EYE_VIEW_INTEGRATION.md](docs/GODS_EYE_VIEW_INTEGRATION.md).
 
 ## 7. Machine-learning protocol (why the numbers are trustworthy)
 

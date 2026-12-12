@@ -11,17 +11,19 @@ import { Moon, StarMapBackground } from "./Sky";
 import { eciDirToScene, eciToScene, M_PER_UNIT, propagate } from "../simulation/orbit";
 import type { MissionState, Vec3 } from "../types/mission";
 import "./scene.css";
+import { LIVE_KEY, LiveLayer, liveObjectState } from "./LiveLayer";
 
-export type CameraMode = "global" | "network" | "follow" | "conjunction" | "comparison" | "execution" | "free" | "cinematic";
+export type CameraMode = "global" | "network" | "follow" | "conjunction" | "comparison" | "execution" | "free" | "cinematic" | "live_follow";
 export const CAMERA_MODES: { id: CameraMode; label: string }[] = [
   { id: "global", label: "Global Earth" }, { id: "network", label: "Orbital network" },
   { id: "follow", label: "Satellite follow" }, { id: "conjunction", label: "Conjunction inspection" },
   { id: "comparison", label: "Manoeuvre comparison" }, { id: "execution", label: "Simulated execution" },
   { id: "free", label: "Free camera" }, { id: "cinematic", label: "Cinematic" },
+  { id: "live_follow", label: "Live spacecraft follow" },
 ];
 /** Visual enlargement of spacecraft models per camera mode (1 = true physical size). */
 export const MODEL_SCALE: Record<CameraMode, number> = {
-  global: 25000, network: 25000, conjunction: 4000, comparison: 4000, follow: 1, execution: 1, free: 4000, cinematic: 1,
+  global: 25000, network: 25000, conjunction: 4000, comparison: 4000, follow: 1, execution: 1, free: 4000, cinematic: 1, live_follow: 1,
 };
 
 export interface Quality { dpr: number; segments: number; stars: number; clouds: boolean; label: string }
@@ -49,6 +51,13 @@ type LiveMap = Record<string, Live>;
 
 function liveStates(m: MissionState): LiveMap {
   const out: LiveMap = {};
+  if (m.session?.operating_mode === "live_monitoring") {
+    const entries = m.session.live?.entries ?? [];
+    const i = entries.findIndex((e) => e.norad_id === m.session?.live?.selected);
+    const st = i >= 0 ? liveObjectState(m, i) : null;
+    if (st) out[LIVE_KEY] = st;
+    return out; // the synthetic objects are not part of live monitoring
+  }
   if (!m.clock || m.stateReceivedAt == null) return out;
   const dt = m.clock.running && !m.stale ? Math.min(3, (performance.now() - m.stateReceivedAt) / 1000) * m.clock.time_scale : 0;
   for (const o of m.objects) {
@@ -187,7 +196,8 @@ function CameraRig({ mode, freeTarget, freeZoom, live, mission, focusRef, scaleR
     const dt = Math.min(dtRaw, 0.1);
     const m = mission.current;
     const meta = m.session?.objects_meta ?? [];
-    const primId = m.session?.selected_object ?? meta.find((o) => o.role === "primary")?.object_id;
+    const liveMode = m.session?.operating_mode === "live_monitoring";
+    const primId = liveMode ? LIVE_KEY : m.session?.selected_object ?? meta.find((o) => o.role === "primary")?.object_id;
     const prim = primId ? live.current[primId] : undefined;
     const secId = meta.find((o) => o.role === "secondary")?.object_id;
     const sec = secId ? live.current[secId] : undefined;
@@ -218,6 +228,7 @@ function CameraRig({ mode, freeTarget, freeZoom, live, mission, focusRef, scaleR
     switch (mode) {
       case "global": want.set(0, 6, 24); break;
       case "network": want.set(9, 13, 12); break;
+      case "live_follow": focus = pr; want = pv.clone().multiplyScalar(-0.25 * km).add(up.clone().multiplyScalar(0.07 * km)).add(side.clone().multiplyScalar(0.12 * km)); break;
       case "follow": focus = pr; want = pv.clone().multiplyScalar(-0.035 * km).add(up.clone().multiplyScalar(0.012 * km)).add(side.clone().multiplyScalar(0.01 * km)); break;
       case "execution": focus = pr; want = side.clone().multiplyScalar(0.03 * km).add(up.clone().multiplyScalar(0.008 * km)).add(pv.clone().multiplyScalar(-0.012 * km)); break;
       case "cinematic": {
@@ -253,7 +264,7 @@ function CameraRig({ mode, freeTarget, freeZoom, live, mission, focusRef, scaleR
       scaleRef.current = targetScale;
     } else {
       // free mode follows its target tightly so the orbit centre does not lag a fast-moving spacecraft
-      focusRef.current.lerp(focus, mode === "free" ? 1 - Math.exp(-dt * 12) : mode === "cinematic" ? 1 : k);
+      focusRef.current.lerp(focus, mode === "free" ? 1 - Math.exp(-dt * 12) : mode === "cinematic" || mode === "live_follow" ? 1 : k); // live: lock onto the authoritative position (7.7 km/s targets)
       scaleRef.current += (targetScale - scaleRef.current) * (mode === "free" ? 1 - Math.exp(-dt * 6) : k);
     }
     if (root.current) root.current.position.copy(focusRef.current).negate(); // floating origin
@@ -327,6 +338,14 @@ const World = memo(function World({ missionRef, mode, freeTarget, freeZoom, qual
   useFrame(() => {
     const ms = missionRef.current;
     live.current = liveStates(ms);
+    const lp = ms.session?.operating_mode === "live_monitoring" ? ms.live?.payload : undefined;
+    if (lp) { // live monitoring runs on the UTC clock: Earth rotation, Sun and Moon from the server's live sample
+      const dt = Math.min(3, (performance.now() - (ms.live?.receivedAt ?? performance.now())) / 1000);
+      orientation.current.gmst = lp.gmst_rad + 7.2921159e-5 * dt;
+      orientation.current.sun.set(...eciDirToScene(lp.sun_eci));
+      moon.current = lp.moon_eci_km;
+      return;
+    }
     const or = ms.orientation;
     if (or) {
       const gm = or.gmst_rad, sun = or.sun_eci;
@@ -342,13 +361,14 @@ const World = memo(function World({ missionRef, mode, freeTarget, freeZoom, qual
     const t = session?.trajectories ?? {};
     return Object.fromEntries(Object.entries(t).map(([id, pts]) => [id, pts.map((p) => eciToScene(p as Vec3))]));
   }, [session?.trajectories]);
-  const meta = session?.objects_meta ?? [];
-  const conj = session?.conjunction;
+  const liveMode = session?.operating_mode === "live_monitoring";
+  const meta = liveMode ? [] : session?.objects_meta ?? [];
+  const conj = liveMode ? null : session?.conjunction;
   // Digital-twin candidates (hypothetical) — the active orbit is drawn separately and never altered by them.
-  const cands = useMemo(() => (session?.candidates ?? [])
+  const cands = useMemo(() => (liveMode ? [] : session?.candidates ?? [])
     .filter((c) => c.generation === session?.generation && ["validated", "rejected_by_validation", "approved"].includes(c.status))
     .map((c) => ({ id: c.candidate_id, status: c.status, pts: c.trajectory.map((p) => eciToScene(p as Vec3)) })),
-  [session?.candidates, session?.generation]);
+  [session?.candidates, session?.generation, liveMode]);
 
   return (
     <>
@@ -376,6 +396,7 @@ const World = memo(function World({ missionRef, mode, freeTarget, freeZoom, qual
           <Line key={c.id} points={c.pts} dashed dashSize={0.06} gapSize={0.04} lineWidth={c.status === "approved" ? 2.2 : 1.4} transparent opacity={0.95}
             color={c.status === "approved" ? COLORS.candidateApproved : c.status === "validated" ? COLORS.candidateOk : COLORS.candidateBad} />
         ))}</TrajVisibility>}
+        {liveMode && <LiveLayer mission={missionRef} root={root} scaleRef={scaleRef} />}
         <ThrusterEffect live={live} scaleRef={scaleRef} primary={meta.find((o) => o.role === "primary")?.object_id} manoeuvres={session?.manoeuvres} />
         {overlays.tca && conj && <TcaMarker conj={conj} showLabel={overlays.labels} layer={layer} earth={root} />}
         <Suspense fallback={null}>
