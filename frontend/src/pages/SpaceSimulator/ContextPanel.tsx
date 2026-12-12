@@ -1,5 +1,6 @@
 import {AdaptiveMap} from "./AdaptiveMap";
 import {Neighbors} from "./Neighbors";
+import {CloseApproaches, FuelUsed, place} from "./CloseApproaches";
 import {useElements} from "../../simulation/contextOrbit";
 import {regime} from "../../simulation/orbitalRegime";
 import {patrolStops,writeTarget} from "../../simulation/patrol";
@@ -243,10 +244,12 @@ export function ContextPanel({inspectPair,viewed}: {viewed?:InspectPair; inspect
           {!live.inspect.pairs.length && <p>No valid forecast</p>}
           {live.inspect.pairs.map(pair=><button className="ctx-pair" aria-pressed={pair===viewed} key={pair.a+"-"+pair.b} onClick={()=>openPair(pair)}>
             {pair.name_a} / {pair.name_b}<br/>
-            <strong>{pair.miss_km.toFixed(3)} km</strong> · {pair.tca_utc.slice(5,19).replace("T"," ")} ↗
+            {pair.miss_km<=5?"Paths meet":"Closest point"}: <strong>{pair.miss_km.toFixed(3)} km</strong> · {pair.tca_utc.slice(5,19).replace("T"," ")} UTC ↗
+            {pair.where && <><br/><small>at {place(pair.where)}</small></>}
           </button>)}
           <small>SGP4 miss distances · collision probability unavailable</small>
         </section>}
+        {live?.selected===active && !isDebris && <><CloseApproaches selected={active}/><FuelUsed norad={active}/></>}
         <details open><summary>More details</summary>
           <Trend label="Altitude" values={series.map(v=>v.alt)} unit="km"/>
           <Trend label="Speed" values={series.map(v=>v.speed)} unit="km/s"/>

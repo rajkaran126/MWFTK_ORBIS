@@ -81,3 +81,16 @@
 .ctx-patrol strong {color:var(--accent)}
 .ctx-patrol div {height:2px;background:var(--accent);transform-origin:left;margin-top:6px;animation:patrol-progress 8s linear infinite}
 @keyframes patrol-progress {from {transform:scaleX(0)} to {transform:scaleX(1)}}
+/* Close approaches list (selected satellite vs the whole catalogue) */
+.ctx-approaches {display:grid;gap:6px;margin:8px 0}
+.ctx-appr {display:grid;gap:2px;padding:7px 9px;border:1px solid var(--line);border-radius:9px;background:#ffffff05}
+.ctx-appr.near {border-color:#ff8189;background:#ff818914}
+.ctx-appr label {display:flex;gap:6px;align-items:center;cursor:pointer}
+.ctx-appr input {padding:0;width:auto}
+.ctx-appr strong {color:var(--accent)}
+.ctx-appr.near strong {color:#ff8189}
+.ctx-official {color:#ffb36b}
+.ctx-appr button {justify-self:start;margin-top:3px}
+.ctx-fuel {display:grid;gap:4px;margin:6px 0}
+.ctx-fuel label {display:grid;gap:2px;font-size:11px}
+.ctx-fuel input {width:90px}

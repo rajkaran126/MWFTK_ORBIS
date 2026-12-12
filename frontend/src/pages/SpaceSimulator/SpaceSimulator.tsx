@@ -10,6 +10,7 @@ import { formatSimTime, simUtc } from "../../utils/format";
 import { ErrorBoundary, webglAvailable } from "../../components/ErrorBoundary";
 import "./simulator.css";
 import { Benchmark } from "./Benchmark";
+import { SandboxPanel } from "./SandboxPanel";
 
 const R_EARTH = 6378.137;
 const len = (v: number[]) => Math.hypot(v[0], v[1], v[2]);
@@ -105,7 +106,7 @@ export function SpaceSimulator() {
         </>)}
         {session?.operating_mode === "live_monitoring"
           ? <div className="hud-tag live-tag">LIVE MONITORING — public data · SGP4 estimates from published elements · UTC</div>
-          : <div className="hud-tag">SYNTHETIC SCENARIO — {session?.scenario?.name ?? "none"} · Research mode</div>}
+          : <div className="hud-tag">PRACTICE COPY — {session?.scenario?.name ?? "none"} · built from real orbit data · nothing real is changed</div>}
       </header>
 
       <aside className="hud hud-tr">
@@ -151,9 +152,9 @@ export function SpaceSimulator() {
             <div className="hud-note">Collision probability: {conj.collision_probability ?? "unavailable — insufficient physical inputs"}</div>
           </div>
         )}
-        {overlays.uncertainty && <div className="hud-note">Uncertainty regions are not drawn. Scenarios A and B carry synthetic covariance used only for the collision-probability calculation; Scenario C has none. No schematic ellipsoid is shown to avoid implying more than the data supports.</div>}
+        {overlays.uncertainty && <div className="hud-note">Uncertainty regions are not drawn. Public orbit data publishes no uncertainty; a placed-object practice copy uses an assumed covariance only for its collision chance. No ellipsoid is shown, to avoid implying more than the data supports.</div>}
         <div className="hud-note">
-          Models at true physical size. Objects too far away to see are shown as fixed-size round markers (symbols, not to scale).
+          Spacecraft models are enlarged for visibility and zoom with the Earth (shown about 600 km across); very close up they are at true size.
           {" "}Earth: {tex === null ? "loading…" : tex.day ? "textured" : "procedural (Earth textures not installed)"} ·
           attitude assumed velocity-aligned · two-body orbits from server ·
           Sky: {sky === null ? "loading…" : sky ? "NASA SVS Deep Star Maps 2020 (Gaia DR2), true J2000 star positions" : "procedural starfield (star map not installed)"} ·
@@ -163,6 +164,7 @@ export function SpaceSimulator() {
       )}
 
       {!live && <ScenarioContext />}
+      <SandboxPanel />
       <footer className="hud hud-br mono">
         Live UTC from the server · keys 1–3 switch camera · Esc stops tracking
       </footer>

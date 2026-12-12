@@ -14,7 +14,7 @@ export type ServerEventType =
   | "LIVE_INSPECT" | "LIVE_WHATIF" | "LINK_STATUS" | "LINK_REFUSED"; // ORBIS additions
 
 export type CommandType =
-  | "PLAY" | "PAUSE" | "SET_TIME_SCALE" | "LOAD_SCENARIO" | "RESET_SCENARIO" | "SEEK_SIMULATION"
+  | "PLAY" | "PAUSE" | "SET_TIME_SCALE" | "LOAD_SCENARIO" | "LOAD_SANDBOX" | "RESET_SCENARIO" | "SEEK_SIMULATION"
   | "SELECT_OBJECT" | "SELECT_CONJUNCTION" | "RUN_PREDICTION" | "SIMULATE_CANDIDATE" | "APPROVE_MANOEUVRE"
   | "REJECT_MANOEUVRE" | "START_PRESENTATION" | "PAUSE_PRESENTATION" | "RESUME_PRESENTATION"
   | "NEXT_PRESENTATION_STAGE" | "REQUEST_CAMERA" | "ASSESS_DECISION" | "EXIT_PRESENTATION"
@@ -137,6 +137,7 @@ export interface InspectPair {
   arc_a?: Vec3[]; arc_b?: Vec3[];
   a: number; b: number; name_a: string; name_b: string; tca_utc: string; miss_km: number; rel_speed_km_s: number;
   r_a_tca_km: Vec3; r_b_tca_km: Vec3; current_distance_km: number; window_hours: number;
+  where?: { latitude_deg: number; longitude_deg: number; altitude_km: number };
 }
 export interface LiveInspect { tracks?: Record<string, Vec3[]>; norad_ids: number[]; pairs: InspectPair[]; computed_utc: string; method: string; disclaimer: string; seconds: number }
 export interface WhatIfOutcome { miss_km: number; tca_utc: string; r_a_tca_km: Vec3; r_b_tca_km: Vec3 }

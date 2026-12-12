@@ -40,7 +40,7 @@ function CompactView() {
   const mission = useMission();
   const send = useMissionCommand();
   const perf = useRef<PerfSample>({ fps: 0, minFps: 0, p95FrameMs: 0, frames: 0 });
-  const [mode, setMode] = useState<CameraMode>("network");
+  const [mode, setMode] = useState<CameraMode>("global");
   const [gl] = useState(webglAvailable);
   const canCommand = mission.connection === "open" && !mission.stale;
   return (
@@ -55,7 +55,8 @@ function CompactView() {
             onClick={() => send("REQUEST_CAMERA", { mode })}>Request on simulator</button>
         </div>
       </header>
-      <div className="viewport">
+      {/* A wheel over this small view scrolls the page instead of diving the camera to the ground (pinch still zooms). */}
+      <div className="viewport" onWheelCapture={(e) => { if (!e.ctrlKey) e.stopPropagation(); }}>
         {gl ? (
           <ErrorBoundary fallback={(e) => <p className="vp-msg">3D view failed: {e.message}</p>}>
             <OrbitalScene mission={mission} mode={mode} quality={COMPACT} overlays={OVERLAYS} perf={perf} compact />
@@ -72,6 +73,9 @@ function Telemetry() {
   const [selId, setSelId] = useState<string | null>(null);
   const send = useMissionCommand();
   if (!session || !clock) return <section className="gs-panel"><p className="muted">Waiting for the mission server…</p></section>;
+  if (!session.scenario) return <section className="gs-panel"><header className="panel-head"><h2>Practice copy</h2></header>
+    <p className="muted">No practice copy loaded. Real satellites and debris are on Live Monitoring; open “Plan avoidance” on a
+      close approach in the Simulator to make a practice copy.</p></section>;
   const meta = session.objects_meta;
   const id = selId ?? session.selected_object ?? objects[0]?.object_id;
   const o = objects.find((x) => x.object_id === id);
@@ -80,10 +84,10 @@ function Telemetry() {
   const conj = session.conjunction;
   const row = (k: string, v: React.ReactNode) => <div><dt>{k}</dt><dd className="mono">{v}</dd></div>;
   return (
-    <section className={`gs-panel telemetry${stale ? " is-stale" : ""}`} aria-label="Simulated telemetry">
+    <section className={`gs-panel telemetry${stale ? " is-stale" : ""}`} aria-label="Practice copy state">
       <header className="panel-head">
-        <h2>Simulated telemetry</h2>
-        <span className="tag">SYNTHETIC · NOT REAL TELEMETRY</span>
+        <h2>Practice copy state</h2>
+        <span className="tag">FROM REAL ORBIT DATA · NOT ON-BOARD TELEMETRY</span>
       </header>
       <div className="seg obj-seg">
         {meta.map((x) => (
@@ -103,7 +107,7 @@ function Telemetry() {
           {row("Relative velocity", other ? `${len(sub(o.v_km_s, other.v_km_s)).toFixed(3)} km/s (now)` : "N/A")}
           {row("Est. closest approach", conj ? `${conj.miss_km.toFixed(3)} km` : "N/A")}
           {row("TCA", conj ? `T+${conj.tca_s.toFixed(1)} s (${formatSimTime(conj.tca_s)})` : "N/A")}
-          {row("Covariance", "N/A — not provided by this scenario")}
+          {row("Covariance", session.scenario.covariance ? "assumed (for the collision chance)" : "N/A — not published for real objects")}
           {row("Provenance", session.scenario ? `${session.scenario.provenance} · ${session.scenario.scenario_id}` : "N/A")}
         </dl>
       )}
@@ -118,7 +122,7 @@ function PredictionHistory() {
   return (
     <section className="gs-panel">
       <header className="panel-head"><h2>Prediction history</h2><Link to="/ground-station/prediction" className="btn">Open AI prediction</Link></header>
-      {preds.length === 0 ? <p className="muted">No model predictions run in this session yet. Predictions use historical CDM events (not the synthetic scenario).</p> : (
+      {preds.length === 0 ? <p className="muted">No model predictions run in this session yet. Predictions use historical CDM events (not the practice copy).</p> : (
         <table className="log-table"><thead><tr><th>Event</th><th>Horizon</th><th>Model</th><th>Predicted log10</th><th>P(dangerous)</th><th>Split</th></tr></thead>
           <tbody>{preds.map((p) => (
             <tr key={p.prediction_id}><td className="mono">{p.event_id}</td><td>{p.horizon_days} d</td><td>{p.model_version}</td>
@@ -157,8 +161,11 @@ function DecisionStatus() {
 }
 
 export function MissionOverview() {
-  const { session, objects, clock } = useMission();
+  const { session, objects, clock, live: liveState } = useMission();
   const ready = useReadiness();
+  const isLive = session?.operating_mode === "live_monitoring";
+  const catalogue = liveState?.payload.r_km.length ?? 0;
+  const screening = session?.live?.screening as { selected: number; events: { miss_km: number }[] } | null | undefined;
   const conj = session?.conjunction;
   const active = conj && clock ? conj.tca_s >= clock.sim_time : false;
   const models = ready && ready !== "error" ? ready.components.models?.status === "ok" : false;
@@ -168,8 +175,14 @@ export function MissionOverview() {
   return (
     <div className="overview">
       <div className="kpis">
-        <Kpi label="Tracked objects" value={session ? objects.length : "—"} note="synthetic scenario" />
-        <Kpi label="Active conjunctions" value={session ? (active ? 1 : 0) : "—"} note={conj ? (active ? "TCA ahead" : "TCA passed") : undefined} />
+        {isLive ? <>
+          <Kpi label="Tracked objects" value={catalogue || "—"} note="live public catalogue" />
+          <Kpi label="Close approaches < 50 km" value={screening ? screening.events.length : "—"}
+            note={screening ? `NORAD ${screening.selected} · next 24 h · ${screening.events.filter((e) => e.miss_km < 5).length} under 5 km` : "select a satellite in the Simulator"} />
+        </> : <>
+          <Kpi label="Tracked objects" value={session ? objects.length : "—"} note="practice copy" />
+          <Kpi label="Active conjunctions" value={session ? (active ? 1 : 0) : "—"} note={conj ? (active ? "TCA ahead" : "TCA passed") : undefined} />
+        </>}
         <Kpi label="Latest decision" value={lastDecision ? lastDecision.outcome.replace(/_/g, " ").toLowerCase() : "—"} note={lastDecision ? "recommendation only" : "not assessed"} />
         <Kpi label="Pending operator reviews" value={session ? pendingReviews : "—"} note={session ? `${(session.candidates ?? []).filter((c) => c.status === "approved").length} approved burn(s) scheduled` : undefined} />
         <Kpi label="Simulation time" value={clock ? <span className="mono">{formatSimTime(clock.sim_time)}</span> : "—"} note={clock ? (clock.running ? `${clock.time_scale}× running` : "paused") : undefined} />
@@ -182,7 +195,7 @@ export function MissionOverview() {
       <div className="ov-lower">
         <section className="gs-panel">
           <header className="panel-head"><h2>Range evolution</h2>{conj && <span className="muted small">computed from server two-body states · refined TCA marked</span>}</header>
-          {conj && clock ? <RangeChart conj={conj} simTime={clock.sim_time} /> : <p className="muted">No conjunction in this scenario.</p>}
+          {conj && clock ? <RangeChart conj={conj} simTime={clock.sim_time} /> : <p className="muted">{isLive ? "Live mode: close approaches for the selected satellite are listed in the Simulator's Context panel. This chart fills in when a practice copy is loaded." : "No conjunction in this practice copy."}</p>}
         </section>
         <PredictionHistory />
         <DecisionStatus />

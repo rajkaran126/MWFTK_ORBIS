@@ -36,8 +36,9 @@ export function SystemSettings() {
       <section className="gs-panel">
         <h2>Data and safety policy</h2>
         <ul className="policy">
-          <li>Orbital scenarios are synthetic and labelled as such; they are not real satellites or telemetry.</li>
-          <li>Historical CDM data (Phase 05) is kept distinct from synthetic scenarios.</li>
+          <li>Live monitoring uses real public orbit data (CelesTrak, Space-Track). Positions are SGP4 estimates, not on-board telemetry.</li>
+          <li>Practice copies (Avoidance planner) start from real orbit data and are labelled; they never change live data or spacecraft.</li>
+          <li>Historical CDM data (Phase 05) is kept distinct from practice copies.</li>
           <li>AI recommendations never execute manoeuvres; simulated execution requires explicit operator authorisation (Phase 06).</li>
           <li>No commands are ever sent to real spacecraft.</li>
         </ul>

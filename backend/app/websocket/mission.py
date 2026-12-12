@@ -237,7 +237,8 @@ async def _optimize(ws, hub, session, cmd, role) -> None:
     from app.digital_twin.optimize import Problem, optimise
     base = {"command_id": cmd.command_id, "type": cmd.type}
     reason = None
-    if role != "ground_station":
+    sandbox = session.scenario is not None and session.scenario.provenance == "sandbox_scenario"
+    if role != "ground_station" and not (sandbox and role == "simulator"):  # the Simulator may optimise only in the sandbox
         reason = "OPTIMIZE_MANOEUVRE requires the ground-station operator role"
     elif session.operating_mode != "simulation" or session.scenario is None or session.conjunction is None:
         reason = "optimisation runs on synthetic scenarios only (switch to Simulation mode)"
@@ -306,7 +307,9 @@ async def _start_presentation(ws, hub, session, cmd, role) -> None:
         await hub.send(ws, session, "COMMAND_ACK", {**base, "duplicate": True})
         return
     reason = None
-    if role != "ground_station":
+    if "SYN-A" not in SCENARIOS:
+        reason = "the guided presentation is switched off: it used the made-up demo scenarios, which were removed"
+    elif role != "ground_station":
         reason = "START_PRESENTATION requires the ground-station operator role"
     elif not hmac.compare_digest(str(cmd.payload.get("operator_token", "")), get_settings().orbis_operator_token):
         reason = "operator authorisation failed (invalid operator token)"

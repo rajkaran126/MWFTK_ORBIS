@@ -19,3 +19,23 @@ os.environ["ORBIS_OPENROUTER_API_KEY"] = ""  # nor OpenRouter
 os.environ["SUPABASE_URL"] = ""  # nor Supabase
 os.environ["SUPABASE_SERVICE_ROLE_KEY"] = ""
 os.environ["ORBIS_LINK_STORE"] = ""  # tests pair fake devices: never overwrite the real saved pairings
+
+
+# The app ships no made-up scenarios. These fixtures (the former Scenarios A/B/C) exist only to test the engine.
+from app.simulation.scenarios import SCENARIOS, SYNTHETIC_COVARIANCE, _build  # noqa: E402
+
+SCENARIOS.update({s.scenario_id: s for s in (
+    _build("SYN-A", "Scenario A — close crossing", "high_risk",
+           "Potentially dangerous synthetic conjunction: small radial miss, high-speed crossing.",
+           miss_km=0.18, crossing_deg=62.0, tca_s=2400.0, sec_name="Spent upper stage (synthetic)",
+           covariance=SYNTHETIC_COVARIANCE,
+           notes=["Synthetic covariance and object sizes supplied, so a 2-D collision probability is computed."]),
+    _build("SYN-B", "Scenario B — distant pass", "low_risk",
+           "Low-risk synthetic conjunction: comfortable separation, monitoring only.",
+           miss_km=9.5, crossing_deg=48.0, tca_s=2400.0, sec_name="Spent upper stage (synthetic)",
+           covariance=SYNTHETIC_COVARIANCE),
+    _build("SYN-C", "Scenario C — incomplete information", "uncertain_risk",
+           "Synthetic conjunction with no covariance information available: assessment uncertain.",
+           miss_km=1.4, crossing_deg=55.0, tca_s=2400.0, sec_name="Unidentified object (synthetic)",
+           notes=["No covariance provided — collision probability cannot be computed."]),
+)})

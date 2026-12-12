@@ -146,3 +146,42 @@ def group_events(rows: list[dict]) -> list[dict]:
                     "max_pc": max((u["pc"] for u in hist if u["pc"] is not None), default=None),
                     "involves_debris": "DEBRIS" in (e["object_a"]["type"], e["object_b"]["type"]), "history": hist})
     return sorted(out, key=lambda e: -(e["latest_pc"] or 0))
+
+
+HISTORY_DIR = REPO_ROOT / "data" / "raw" / "spacetrack" / "history"
+HISTORY_MAX_AGE = 86400.0  # one gp_history query per object per day at most (Space-Track asks for sparing use)
+
+
+async def fetch_history(norad_id: int, days: int = 365, folder: Path = HISTORY_DIR) -> dict:
+    """Every element set Space-Track published for one object over the last `days` (class gp_history), cached per object."""
+    path = folder / f"{int(norad_id)}_{int(days)}.json"
+    cached = _read_cache(path)
+    if cached and time.time() - cached["fetched_utc_epoch"] < HISTORY_MAX_AGE:
+        return cached
+    st = get_settings()
+    if not st.spacetrack_configured:
+        if cached:
+            return cached
+        raise SpaceTrackError("Space-Track is not configured (SPACETRACK_IDENTITY / SPACETRACK_PASSWORD in .env)")
+    q = (f"/basicspacedata/query/class/gp_history/NORAD_CAT_ID/{int(norad_id)}/EPOCH/%3Enow-{int(days)}"
+         "/orderby/EPOCH%20asc/format/json")
+    try:
+        async with httpx.AsyncClient(base_url=BASE, timeout=90, headers={"User-Agent": "orbis-research-client"}) as c:
+            r = await c.post("/ajaxauth/login", data={"identity": st.spacetrack_identity, "password": st.spacetrack_password})
+            if r.status_code != 200 or "Failed" in r.text:
+                raise SpaceTrackError("Space-Track login failed (check the credentials in .env)")
+            r = await c.get(q)
+            r.raise_for_status()
+            rows = r.json()
+            await c.get("/ajaxauth/logout")
+    except (httpx.HTTPError, ValueError) as exc:
+        log.warning("Space-Track gp_history fetch failed (%s)", type(exc).__name__)
+        if cached:
+            return cached
+        raise SpaceTrackError(f"Space-Track history unavailable ({type(exc).__name__})") from None
+    keep = ("EPOCH", "MEAN_MOTION", "INCLINATION", "ECCENTRICITY", "OBJECT_NAME")
+    out = {"fetched_utc_epoch": time.time(), "norad_id": int(norad_id), "days": int(days),
+           "rows": [{k: x.get(k) for k in keep} for x in rows if isinstance(x, dict)]}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(out), encoding="utf-8")
+    return out

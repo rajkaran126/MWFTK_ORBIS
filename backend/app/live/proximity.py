@@ -97,14 +97,24 @@ def upcoming(monitor, norad_id: int, hours: float = 24.0, step: float = 30.0, re
             res = minimize_scalar(dist, bounds=(lo, hi), method="bounded", options={"xatol": 0.01})
             if res.fun <= report_km and not any(ev["norad_id"] == monitor.entries[j]["norad_id"] and abs(ev["_t"] - res.x) < 2 * step for ev in events):
                 ej = monitor.entries[j]
+                tca = t0 + timedelta(seconds=float(res.x))
+                f = fr + float(res.x) / 86400.0
+                _, r1, v1 = sat_i.sgp4(jd, f)
+                _, r2, v2 = sat_j.sgp4(jd, f)
+                p1, p2 = _j2000(jd + f, r1), _j2000(jd + f, r2)
+                lat, lon, alt = geodetic(((p1 + p2) / 2).tolist(), tca)  # where: midpoint of the two objects at closest approach
                 events.append({"norad_id": ej["norad_id"], "name": ej["name"], "class": ej["class"],
-                               "tca_utc": (t0 + timedelta(seconds=float(res.x))).isoformat(), "miss_km": round(float(res.fun), 3),
+                               "tca_utc": tca.isoformat(), "miss_km": round(float(res.fun), 3),
+                               "rel_speed_km_s": round(float(np.linalg.norm(np.subtract(v1, v2))), 3),
+                               "where": {"latitude_deg": round(float(lat), 2), "longitude_deg": round(float(lon), 2), "altitude_km": round(float(alt), 1)},
+                               "r_a_tca_km": [round(float(c), 3) for c in p1], "r_b_tca_km": [round(float(c), 3) for c in p2],
+                               "official": _official(monitor, monitor.entries[i], ej),
                                "element_ages_days": [monitor.entries[i]["epoch_age_days"], ej["epoch_age_days"]], "_t": float(res.x)})
     for ev in events:
         ev.pop("_t", None)
     events.sort(key=lambda x: x["miss_km"])
     return {"selected": norad_id, "window_hours": hours, "step_s": step, "report_threshold_km": report_km,
-            "population": len(monitor.entries), "events": events[:25], "co_located": colocated, "computed_utc": t0.isoformat(),
+            "population": len(monitor.entries), "events": events[:100], "co_located": colocated, "computed_utc": t0.isoformat(),
             "seconds": round(time.perf_counter() - t_start, 3), "method": "vectorised SGP4 grid + bounded Brent refinement",
             "provenance": "propagated_estimate", "disclaimer": DISCLAIMER}
 
@@ -196,6 +206,27 @@ def ground_track(monitor, norad_id: int, samples: int = 180) -> list[list[float]
     return pts
 
 
+def state_at(monitor, norad_id: int, t: datetime):
+    """SGP4 position (km) and velocity (km/s) of one catalogued object at time t, ECI J2000 axes; None if unavailable."""
+    i = monitor.index.get(norad_id)
+    if i is None:
+        return None
+    jd, fr = jd_of(t)
+    e, r, v = monitor.sets[i].satrec.sgp4(jd, fr)
+    if e != 0:
+        return None
+    return _j2000(jd + fr, r).tolist(), _j2000(jd + fr, v).tolist()
+
+
+def _official(monitor, a: dict, b: dict) -> dict | None:
+    """Space-Track public conjunction (real Pc) for this pair, if one is published (the debris watch keeps the worst per object)."""
+    for x, y in ((a, b), (b, a)):
+        w = getattr(monitor, "watch_roles", {}).get(x["norad_id"])
+        if w and w.get("partner") == y["name"]:
+            return {"pc": w.get("pc"), "tca_utc": w.get("tca"), "tier": w.get("tier"), "source": "Space-Track public CDM"}
+    return None
+
+
 def _j2000(jd_full: float, r_teme) -> np.ndarray:
     m = np.array(precession_mod_to_j2000(jd_full + 69.184 / 86400.0))
     return m @ np.asarray(r_teme, dtype=float)
@@ -247,7 +278,9 @@ def pair_tca(monitor, a: int, b: int, hours: float = 24.0, step: float = 30.0) -
             "a": a, "b": b, "name_a": ea_["name"], "name_b": rr["name"], "tca_utc": (t0 + timedelta(seconds=t)).isoformat(), "tca_offset_s": t,
             "miss_km": round(float(res.fun), 3), "rel_speed_km_s": round(float(np.linalg.norm(np.subtract(v1, v2))), 3),
             "r_a_tca_km": [round(float(c), 3) for c in _j2000(jt, r1)], "r_b_tca_km": [round(float(c), 3) for c in _j2000(jt, r2)],
-            "current_distance_km": round(float(d[0]), 2), "window_hours": hours}
+            "current_distance_km": round(float(d[0]), 2), "window_hours": hours,
+            "where": dict(zip(("latitude_deg", "longitude_deg", "altitude_km"), (round(float(x), 2) for x in geodetic(
+                ((_j2000(jt, r1) + _j2000(jt, r2)) / 2).tolist(), t0 + timedelta(seconds=t)))))}
 
 
 def inspect(monitor, norad_ids: list[int], hours: float = 24.0) -> dict:

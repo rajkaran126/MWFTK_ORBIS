@@ -5,7 +5,7 @@ import { Plot } from "./Plot";
 
 const PAGE = 50;
 
-/** Historical ESA Kelvins CDM events (real conjunction data messages — distinct from the synthetic orbital scenarios). */
+/** Historical ESA Kelvins CDM events (real conjunction data messages — distinct from the practice copies). */
 export function CdmIntelligence() {
   const [split, setSplit] = useState("test");
   const [danger, setDanger] = useState<"all" | "1" | "0">("all");
@@ -53,7 +53,7 @@ export function CdmIntelligence() {
       <section className="gs-panel">
         <header className="panel-head">
           <h1>CDM intelligence</h1>
-          <span className="tag">HISTORICAL ESA KELVINS DATA · NOT THE SYNTHETIC SCENARIO</span>
+          <span className="tag">HISTORICAL ESA KELVINS DATA · NOT THE PRACTICE COPY</span>
         </header>
         <p className="muted small">Each event is a series of conjunction data messages (CDMs). Risk is log10 of the collision probability (−30 is the dataset floor). Only events whose final CDM is within 1 day of TCA are used (reliable target). Split is by event in time order (dates recovered from space weather): train before validation before test, so predictions on <b>test</b> events are genuine out-of-sample. The 48 h recommendation shows "—" when an event has no message 2 days or more before closest approach.</p>
         {err && <p className="warn-text">{err}</p>}

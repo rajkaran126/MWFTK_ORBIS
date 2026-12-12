@@ -43,8 +43,8 @@ export function DecisionCenter() {
           <h1>Intelligent Decision Center</h1>
           <span className="tag">RECOMMENDATION ONLY · NEVER AN EXECUTION AUTHORISATION</span>
         </header>
-        <p className="muted small">Active scenario: <b>{s.scenario?.name}</b> (synthetic). The policy weighs the physical screening of this scenario and,
-          optionally, a genuine model prediction on a historical CDM event — that pairing is <b>illustrative</b>, because synthetic scenarios have no CDM history.</p>
+        <p className="muted small">Active practice copy: <b>{s.scenario?.name ?? "none (open “Plan avoidance” in the Simulator)"}</b>. The policy weighs the physical screening of this copy and,
+          optionally, a genuine model prediction on a historical CDM event — that pairing is <b>illustrative</b>, because a practice copy has no CDM history.</p>
         <div className="panel-tools">
           <label>Link prediction&nbsp;
             <select value={link} onChange={(e) => setLink(e.target.value)}>
@@ -81,14 +81,14 @@ export function DecisionCenter() {
             </section>
             <section className="gs-panel">
               <h2>Evidence</h2>
-              <h3>Physical (synthetic scenario)</h3>
+              <h3>Physical (practice copy)</h3>
               {phys ? (
                 <dl className="kv">
                   <dt>Conjunction</dt><dd className="mono">{phys.conjunction_id}</dd>
                   <dt>Refined miss distance</dt><dd className="mono">{phys.miss_km.toFixed(3)} km</dd>
                   <dt>TCA</dt><dd className="mono">{formatSimTime(phys.tca_s)}</dd>
                   <dt>Collision probability</dt><dd>{phys.collision_probability === null ? <b className="warn-text">{PC_UNAVAILABLE}</b>
-                    : <span className="mono">{fmtPc(phys.collision_probability)} <span className="muted small">(synthetic covariance &amp; sizes)</span></span>}</dd>
+                    : <span className="mono">{fmtPc(phys.collision_probability)} <span className="muted small">(assumed covariance &amp; sizes)</span></span>}</dd>
                 </dl>) : <p className="muted">No conjunction.</p>}
               <h3>Model (historical CDM event)</h3>
               {model ? (

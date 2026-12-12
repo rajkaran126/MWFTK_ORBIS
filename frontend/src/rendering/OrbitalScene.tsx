@@ -15,7 +15,7 @@ import { displayDelta } from "../simulation/display";
 import { frameNow, LIVE_KEY, LiveLayer, liveObjectState } from "./LiveLayer";
 import { tracking } from "./tracking";
 export { setTracking, tracking } from "./tracking";
-import { MODEL_VISIBLE_KM, markerMaterial } from "./markers";
+import { markerMaterial, modelDisplayUnits } from "./markers";
 
 export type CameraMode = "global" | "network" | "follow" | "conjunction" | "comparison" | "execution" | "free" | "cinematic" | "live_follow";
 export const CAMERA_MODES: { id: CameraMode; label: string }[] = [
@@ -113,31 +113,24 @@ function Spacecraft({ id, model, live, scaleRef, label, showLabel, showVelocity,
   id: string; model: string; live: MutableRefObject<LiveMap>; scaleRef: MutableRefObject<number>;
   label: string; showLabel: boolean; showVelocity: boolean; layer: LayerRef; earth: EarthRef; color: string;
 }) {
-  // fixed-size marker shown only when the true-size model is too far away to be seen
-  const marker = useMemo(() => {
-    const geo = new THREE.BufferGeometry();
-    const c = new THREE.Color(color);
-    geo.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0], 3));
-    geo.setAttribute("color", new THREE.Float32BufferAttribute([c.r, c.g, c.b], 3));
-    geo.setAttribute("size", new THREE.Float32BufferAttribute([10], 1));
-    const pts = new THREE.Points(geo, markerMaterial());
-    pts.frustumCulled = false;
-    return pts;
-  }, [color]);
   const _w = useMemo(() => new THREE.Vector3(), []);
   const { scene } = useGLTF(MODEL_URL[model] ?? MODEL_URL["orbis-primary"]);
   const obj = useMemo(() => scene.clone(true), [scene]);
+  // longest side of the model in metres (model units), measured once
+  const spanM = useMemo(() => { const s = new THREE.Box3().setFromObject(obj).getSize(new THREE.Vector3()); return Math.max(s.x, s.y, s.z) || 10; }, [obj]);
   const g = useRef<THREE.Group>(null);
   const body = useRef<THREE.Group>(null);
   const arrow = useMemo(() => new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(), 1, 0x5dcaf0), []);
-  useFrame(({ camera }) => {
+  useFrame(({ camera, size: viewport }) => {
     const s = live.current[id];
     if (!s || !g.current || !body.current) return;
-    marker.visible = g.current.getWorldPosition(_w).distanceTo(camera.position) > MODEL_VISIBLE_KM / 1000;
     const r = v3(eciToScene(s.r)), vel = v3(eciDirToScene(s.v));
     g.current.position.copy(r);
     attitude(r, vel, body.current.quaternion);
-    body.current.scale.setScalar(scaleRef.current / M_PER_UNIT);
+    // zooms like the Earth (modelDisplayUnits), never below true size
+    const depth = Math.max(1e-9, -g.current.getWorldPosition(_w).applyMatrix4(camera.matrixWorldInverse).z);
+    const k = Math.max(1, modelDisplayUnits(depth, viewport.height, camera) * M_PER_UNIT / spanM);
+    body.current.scale.setScalar(k * scaleRef.current / M_PER_UNIT);
     arrow.visible = showVelocity;
     arrow.setDirection(vel.clone().normalize());
     const len = Math.max(0.25, scaleRef.current * 20 / M_PER_UNIT);
@@ -146,7 +139,6 @@ function Spacecraft({ id, model, live, scaleRef, label, showLabel, showVelocity,
   return (
     <group ref={g}>
       <group ref={body}><primitive object={obj} /></group>
-      <primitive object={marker} />
       <primitive object={arrow} />
       {showLabel && <ScreenLabel layer={layer} earth={earth} text={label} />}
     </group>

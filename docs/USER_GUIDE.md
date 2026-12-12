@@ -18,7 +18,8 @@ Station (for example, picking a satellite) also appears on the Simulator.
 
 ORBIS works with three kinds of data, always kept apart and labelled:
 
-1. **Synthetic scenarios**: made-up practice situations (Scenario A, B, C) for training and demos. Not real satellites.
+1. **Practice copies**: a copy of a real close approach, or of a real satellite with an object you place in its path,
+   for trying avoidance plans. Labelled PRACTICE COPY; they never change live data or a spacecraft.
 2. **Historical CDM data**: real past warning messages from the European Space Agency's Kelvins dataset, used to train
    and test the AI models.
 3. **Live public data**: today's real satellite positions (from CelesTrak) and today's real conjunction warnings (from
@@ -71,7 +72,7 @@ A full-screen 3D view of Earth. What is on it:
 
 - **Top left**: ORBIS logo (back to Home), the link badge, a **Live** / **Stale state** pill (Live = receiving fresh
   data), the session name, the simulation clock (or the live UTC clock in live mode) and a tag saying whether you see a
-  **SYNTHETIC SCENARIO** or **LIVE MONITORING**.
+  **PRACTICE COPY** or **LIVE MONITORING**.
 - **Top right, Camera menu** (keyboard keys **1-3**):
   1. **Globe**: the whole Earth. Click a satellite to fly to it and follow it.
   2. **Conjunction inspection**: zooms to the two objects that come close.
@@ -193,7 +194,7 @@ What you see:
 
 ## Decision Center page
 
-Turns evidence into a recommended action for the current synthetic scenario. Nothing is ever executed automatically.
+Turns evidence into a recommended action for the current practice copy. Nothing is ever executed automatically.
 
 1. Optionally choose a prediction in **Link prediction** (one you ran on the AI Risk Prediction page).
 2. Press **Assess decision**.
@@ -266,14 +267,22 @@ The chat assistant on the Ground Station (button at the bottom right).
 - It cannot approve or execute manoeuvres, and it never invents a collision probability.
 - It uses Google Gemini first, then Groq, then OpenRouter if one is busy.
 
-## The synthetic scenarios
+## Close approaches, avoidance planner and fuel used
 
-Practice situations (not real satellites):
-
-- **Scenario A — close crossing**: a satellite and a spent upper stage pass very close (about 0.18 km). High risk.
-- **Scenario B — distant pass**: comfortable separation (about 9.5 km). Low risk, monitoring only.
-- **Scenario C — incomplete information**: an unidentified object with no uncertainty data, so no collision probability
-  can be computed. Shows how ORBIS handles missing information.
+- **Close approaches** (Context panel, after you select a satellite): every catalogued object that comes within 50 km
+  in the next 24 hours, closest first, with the time, distance, place (latitude, longitude, height) and relative speed.
+  Passes under 5 km are red. Where Space-Track publishes an official warning, its collision chance is shown.
+- **Compare**: tick objects in that list (up to 3) to draw their paths with the selected satellite and see whether
+  and where they meet.
+- **Plan avoidance**: makes a practice copy of that real close approach (same meeting time, place and distance,
+  starting 90 minutes before) and opens the **Avoidance planner**. **Find avoidance paths** runs four optimisers;
+  every path is checked by the numerical twin and drawn in 3D (cyan = valid). Each path shows the dodge burn, the
+  return burn back to the original orbit size and the fuel, from the rocket equation with a mass and engine Isp that
+  you set (real values are not published). Approving a burn stays with the Ground Station.
+- **Practice: place an object yourself**: copy any real satellite and put debris or a satellite in its path.
+- **Fuel used so far**: reads a year of the satellite's published orbit history from Space-Track and finds sudden
+  changes of orbit size or tilt that air drag cannot cause (manoeuvres). The total speed change is a lower bound.
+- **Back to live monitoring** leaves the practice copy.
 
 ## Words explained (glossary)
 

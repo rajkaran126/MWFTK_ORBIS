@@ -35,7 +35,7 @@ export const STATES: Record<FeatureKey, FeatureState> = {
       ["Role:", "Laptop 01 — the simulated orbital environment around a high-detail Earth."],
       ["Physics:", "Orbits are propagated on the central server; this view only renders them."],
       ["Views:", "Global, satellite-follow, conjunction-inspection and manoeuvre-comparison cameras."],
-      ["Data:", "Synthetic demonstration scenarios, clearly labelled — never real telemetry."],
+      ["Data:", "Real public orbit data (estimates, not on-board telemetry); practice copies are clearly labelled."],
     ],
     fallback: drawGroundPreview,
   },

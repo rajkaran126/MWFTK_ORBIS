@@ -8,7 +8,7 @@ const len = (v: Vec3) => Math.hypot(v[0], v[1], v[2]);
 const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const fmt = (v: Vec3, d = 3) => v.map((c) => c.toFixed(d)).join(", ");
 
-/** Authoritative orbital state as received from the server (synthetic scenario — not telemetry). */
+/** Authoritative orbital state as received from the server (practice copy — not spacecraft telemetry). */
 export function StateReadout({ compact = false }: { compact?: boolean }) {
   const { session, clock, objects, stale } = useMission();
   if (!session || !clock) return <section className="gs-panel"><p className="muted">Waiting for the mission server…</p></section>;
@@ -23,7 +23,7 @@ export function StateReadout({ compact = false }: { compact?: boolean }) {
         <div>
           <h2>{session.scenario?.name ?? "No scenario"}</h2>
           <p className="muted">
-            <span className="tag">SYNTHETIC SCENARIO</span> {session.frame.name} · {session.frame.position_unit}, {session.frame.velocity_unit}
+            <span className="tag">{session.operating_mode === "live_monitoring" ? "LIVE · PUBLIC ORBIT DATA" : "PRACTICE COPY"}</span> {session.frame.name} · {session.frame.position_unit}, {session.frame.velocity_unit}
             {stale && <span className="tag warn">STALE — last known state</span>}
           </p>
         </div>

@@ -93,6 +93,23 @@ async def agent_call(name: str, body: dict, request: Request, x_operator_token: 
     return result
 
 
+@router.get("/live/fuel/{norad_id}")
+async def live_fuel(norad_id: int, days: int = 365):
+    """Manoeuvres and velocity change used so far, detected in the object's published orbit history (lower bound)."""
+    from app.live.fuel import detect
+    from app.live.spacetrack import SpaceTrackError, fetch_history
+    days = max(30, min(days, 730))
+    try:
+        h = await fetch_history(norad_id, days)
+    except SpaceTrackError as exc:
+        raise HTTPException(503, str(exc))
+    name = next((r.get("OBJECT_NAME") for r in reversed(h["rows"]) if r.get("OBJECT_NAME")), None)
+    return {"norad_id": norad_id, "name": name, "window_days": days, "fetched_utc_epoch": h["fetched_utc_epoch"],
+            "source": "Space-Track gp_history", "provenance": "estimate_from_public_orbit_history", **detect(h["rows"]),
+            "caveats": ["Lower bound: burns smaller than element-set noise, burns that cancel and eccentricity-only burns are not seen.",
+                        "Fuel needs the spacecraft mass and engine Isp, which are not published: they are your assumptions."]}
+
+
 @router.get("/spacetrack/cdm")
 async def spacetrack_cdm():
     """Current public CDMs from Space-Track (cached, at most one fetch per hour). 503 when not configured."""

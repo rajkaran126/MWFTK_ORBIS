@@ -1,10 +1,20 @@
 // Screen-space object markers: round, anti-aliased discs with a dark outline and a FIXED size in screen pixels.
-// Rule used everywhere in the simulator: spacecraft models are always drawn at true physical size; when an object is
-// too far away to be seen at true size, it is represented by one of these markers instead (a symbol, not to scale).
+// Catalogue dots use these markers (symbols, not to scale); spacecraft models are sized by modelDisplayUnits() below.
 // Works with the logarithmic depth buffer, so markers behind the Earth are hidden.
 import * as THREE from "three";
 
-export const MODEL_VISIBLE_KM = 3; // within this camera distance a ~10-100 m model is a few pixels or more: show the model
+/** Spacecraft models zoom like the Earth: a fixed display size relative to the planet, so they grow and shrink with
+ *  every zoom step. Never smaller than MIN_PX (stays visible far out), never bigger than MAX_FRAC of the screen (so two
+ *  objects in a close pass stay apart). Callers never draw a model below its true size, so very close up the real
+ *  size takes over and keeps growing. */
+export const MODEL_DISPLAY_KM = 600; // about 4.7 % of the Earth's diameter
+const MIN_PX = 14, MAX_FRAC = 0.15;
+/** Scene units (1 unit = 1000 km) a model should span when it is `depth` units in front of the camera. */
+export function modelDisplayUnits(depth: number, viewportH: number, camera: THREE.Camera): number {
+  const pxPerUnit = viewportH * camera.projectionMatrix.elements[5] / (2 * depth);
+  const px = THREE.MathUtils.clamp(MODEL_DISPLAY_KM / 1000 * pxPerUnit, MIN_PX, MAX_FRAC * viewportH);
+  return px / pxPerUnit;
+}
 
 export function markerMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({

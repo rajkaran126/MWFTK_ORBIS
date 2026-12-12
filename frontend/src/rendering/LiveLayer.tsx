@@ -11,7 +11,7 @@ import { useFrame } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import { eciDirToScene, eciToScene, M_PER_UNIT, propagate } from "../simulation/orbit";
-import { markerMaterial } from "./markers";
+import { markerMaterial, modelDisplayUnits } from "./markers";
 import { ClickSelect, GroundTrack, InspectLayer, LocalArc, OrbitRing } from "./LiveExtras";
 import type { MissionState, Vec3 } from "../types/mission";
 
@@ -40,8 +40,7 @@ export function liveObjectState(m: MissionState, i: number, now = frameNow()): {
 }
 
 
-// Scale by optical depth, not Euclidean range. Off-centre targets retain the same angular size.
-const MODEL_PX=76;
+// Size by optical depth, not Euclidean range (see modelDisplayUnits): off-centre targets keep the same angular size.
 const DOT_PX = 5.5, SELECTED_PX = 10;
 
 
@@ -157,7 +156,7 @@ function SelectedModel({ mission, i, entry, root, points, active, scaleRef }: {
     g.quaternion.setFromRotationMatrix(basis.makeBasis(x,y,z));
     const depth=-g.position.clone().add(root.current.position).applyMatrix4(camera.matrixWorldInverse).z;
     if(depth<=0){g.visible=false;return;}
-    const units=2*depth*MODEL_PX/(viewport.height*camera.projectionMatrix.elements[5]);
+    const units=modelDisplayUnits(depth,viewport.height,camera);
     // Cache mesh bounds in the model frame. Measuring their projection also
     // compensates for the wings turning edge-on as the camera orbits.
     if(!corners.current.length && g.children.length) {
@@ -179,7 +178,7 @@ function SelectedModel({ mission, i, entry, root, points, active, scaleRef }: {
       screen.copy(corner).applyMatrix4(view);
       radius=Math.max(radius,Math.hypot(screen.x-view.elements[12],screen.y-view.elements[13]));
     }
-    const k=units*M_PER_UNIT/(radius>0?radius*2:iss?110:11);
+    const k=Math.max(1,units*M_PER_UNIT/(radius>0?radius*2:iss?110:11)); // never below true size
     g.scale.setScalar(k * scaleRef.current / M_PER_UNIT);
     if (active) (window as any).__orbisModelScale = k;
     const size = points.geometry.getAttribute("size");

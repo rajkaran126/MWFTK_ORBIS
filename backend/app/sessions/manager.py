@@ -29,7 +29,7 @@ from app.orbital_physics.earth import gmst_rad, jd_from_iso, moon_eci_km, sun_un
 from app.orbital_physics.twobody import add, norm, orbital_summary, propagate, sub
 from app.schemas.mission import Command
 from app.simulation.clock import ALLOWED_SCALES, SimClock
-from app.simulation.scenarios import DEFAULT_SCENARIO, SCENARIOS, Scenario
+from app.simulation.scenarios import DEFAULT_SCENARIO, SANDBOX_ID, SANDBOX_LIMITS, SCENARIOS, Scenario, sandbox_scenario
 
 ClientRole = Literal["simulator", "ground_station", "home", "observer"]
 
@@ -125,6 +125,7 @@ class MissionSession:
     live_whatif: dict | None = None
     lluvia_log: list = field(default_factory=list)  # recent LLUVIA exchanges (question, answer, tool trace) for reports
     live_monitor: object = None
+    sandbox: Scenario | None = None  # judges' sandbox scenario (copy of a real satellite + a user-placed object)
     # Phase 09 — optimisation report, counterfactual branch set, synchronised branch selection
     optimization: dict | None = None
     counterfactuals: dict | None = None
@@ -134,7 +135,7 @@ class MissionSession:
 
     # ---------------------------------------------------------------- scenario / physics
     def load_scenario(self, scenario_id: str) -> None:
-        sc = SCENARIOS.get(scenario_id)
+        sc = self.sandbox if scenario_id == SANDBOX_ID else SCENARIOS.get(scenario_id)
         if sc is None:
             raise CommandError(f"unknown scenario '{scenario_id}'")
         self.scenario = sc
@@ -325,7 +326,9 @@ class MissionSession:
             raise CommandError("session mismatch")
         if cmd.type in NOT_YET:
             raise CommandError(f"{cmd.type} is not available yet ({NOT_YET[cmd.type]})")
-        if cmd.type in OPERATOR_COMMANDS and role != "ground_station":
+        back_to_live = (cmd.type == "SET_OPERATING_MODE" and cmd.payload.get("mode") == "live_monitoring" and role == "simulator"
+                        and self.scenario is not None and self.scenario.provenance == "sandbox_scenario")
+        if cmd.type in OPERATOR_COMMANDS and role != "ground_station" and not back_to_live:  # the Simulator may leave its sandbox
             raise CommandError(f"{cmd.type} requires the ground-station operator role")
         if cmd.type in ANY_CONTROL_ROLE and role not in ("ground_station", "simulator"):
             raise CommandError(f"{cmd.type} requires a simulator or ground-station client")
@@ -342,6 +345,8 @@ class MissionSession:
                                "(hypothetical manoeuvres are kept separate from live spacecraft monitoring)")
         if cmd.type in ("SET_OPERATING_MODE", "LIVE_SELECT"):
             return self._live_command(cmd)
+        if cmd.type == "LOAD_SANDBOX":
+            return self._load_sandbox(cmd, role)
         if cmd.type in ("BUILD_COUNTERFACTUALS", "SELECT_BRANCH"):
             return self._branch_command(cmd)
         if cmd.type in PRESENTATION_COMMANDS:
@@ -363,6 +368,8 @@ class MissionSession:
                 raise CommandError(f"time_scale must be one of {list(ALLOWED_SCALES)}")
             c.time_scale = int(scale)
         elif cmd.type in ("LOAD_SCENARIO", "RESET_SCENARIO"):
+            if cmd.type == "RESET_SCENARIO" and self.scenario is None:
+                raise CommandError("no practice scenario loaded: place an object with the Collision sandbox first")
             sid = p.get("scenario_id") if cmd.type == "LOAD_SCENARIO" else (self.scenario.scenario_id if self.scenario else DEFAULT_SCENARIO)
             self.load_scenario(str(sid))
             self.generation += 1
@@ -511,6 +518,67 @@ class MissionSession:
         ok = sum(p["validated_status"] == "validated" for p in report["proposals"])
         self.log("OPTIMIZATION_READY", f"Optimisation: {len(report['proposals'])} proposals, {ok} validated by the numerical twin "
                  f"(min |dv| {min((p['dv_m_s'] for p in report['proposals']), default=float('nan')):.3f} m/s)", command_id=command_id)
+
+    def _load_sandbox(self, cmd: Command, role: ClientRole) -> list[tuple[str, dict]]:
+        """Judges' sandbox: copy a real satellite's current state into a practice scenario and place an object in its path."""
+        if role not in ("ground_station", "simulator"):
+            raise CommandError("LOAD_SANDBOX requires a simulator or ground-station client")
+        if self.presentation.get("active"):
+            raise CommandError("a presentation is running — exit it first")
+        p, m = cmd.payload, self.live_monitor
+        if p.get("partner_norad_id") is not None:
+            self.sandbox = self._pair_sandbox(p, m)
+            nid = p.get("norad_id")
+        else:
+            nid = self._placed_sandbox(p, m)
+        if self.operating_mode != "simulation":
+            self.operating_mode = "simulation"  # the sandbox runs on the simulation engine; live monitoring is untouched
+            self.log("MODE_CHANGED", "Operating mode: simulation (sandbox)", command_id=cmd.command_id)
+        self.load_scenario(SANDBOX_ID)
+        self.generation += 1
+        self.decisions[-1]["generation"] = self.generation
+        self.revision += 1
+        self.log("SCENARIO_CHANGED", f"Loaded {self.sandbox.name} (NORAD {nid}, practice copy)", command_id=cmd.command_id)
+        self._log_conjunction()
+        return [("SCENARIO_CHANGED", self.snapshot())]
+
+    def _pair_sandbox(self, p: dict, m) -> Scenario:
+        """Practice copy of a real close approach between two catalogued objects."""
+        from datetime import datetime
+        from app.live.proximity import state_at
+        from app.simulation.scenarios import pair_scenario
+        try:
+            a, b = int(p.get("norad_id")), int(p.get("partner_norad_id"))
+            tca = datetime.fromisoformat(str(p.get("tca_utc")))
+            lead_s = float(p.get("lead_min", 90.0)) * 60.0
+        except (TypeError, ValueError):
+            raise CommandError("a practice plan needs norad_id, partner_norad_id and tca_utc") from None
+        if not 10 * 60 <= lead_s <= 6 * 3600:
+            raise CommandError("lead_min must be between 10 and 360")
+        ea, eb = (m.entry(a), m.entry(b)) if m is not None else (None, None)
+        sa, sb = (state_at(m, a, tca), state_at(m, b, tca)) if ea and eb else (None, None)
+        if not sa or not sb:
+            raise CommandError("both objects must be in the live catalogue with a valid orbit at that time")
+        return pair_scenario(ea["name"], *sa, eb["name"], eb.get("class") == "debris", *sb, tca.isoformat(), lead_s)
+
+    def _placed_sandbox(self, p: dict, m) -> int:
+        """Copy of a real satellite with a user-placed object in its path."""
+        try:
+            nid = int(p.get("norad_id"))
+            vals = {k: float(p.get(k)) for k in SANDBOX_LIMITS}
+        except (TypeError, ValueError):
+            raise CommandError("LOAD_SANDBOX needs norad_id, miss_km, crossing_deg and tca_min") from None
+        for k, (lo, hi) in SANDBOX_LIMITS.items():
+            if not lo <= vals[k] <= hi:
+                raise CommandError(f"{k} must be between {lo:g} and {hi:g}")
+        kind = p.get("kind", "debris")
+        if kind not in ("debris", "satellite"):
+            raise CommandError("kind must be 'debris' or 'satellite'")
+        est = m.estimate(nid) if m is not None else None
+        if est is None:
+            raise CommandError(f"no current position for NORAD {nid} (live catalogue not loaded or object unknown)")
+        self.sandbox = sandbox_scenario(est["name"], est["r_km"], est["v_km_s"], est["utc"], kind=kind, **vals)
+        return nid
 
     def _branch_command(self, cmd: Command) -> list[tuple[str, dict]]:
         p = cmd.payload
@@ -724,9 +792,10 @@ class SessionManager:
     def __init__(self, default_session_id: str) -> None:
         self.default_session_id = default_session_id
         s = MissionSession(default_session_id)
-        s.load_scenario(DEFAULT_SCENARIO)
-        s.log("SCENARIO_CHANGED", f"Loaded {s.scenario.name}")
-        s._log_conjunction()
+        if DEFAULT_SCENARIO in SCENARIOS:  # test fixtures only: the app starts with no practice scenario loaded
+            s.load_scenario(DEFAULT_SCENARIO)
+            s.log("SCENARIO_CHANGED", f"Loaded {s.scenario.name}")
+            s._log_conjunction()
         self._sessions: dict[str, MissionSession] = {default_session_id: s}
 
     def get(self, session_id: str) -> MissionSession | None:
