@@ -12,11 +12,13 @@ import { eciDirToScene, eciToScene, M_PER_UNIT, propagate } from "../simulation/
 import type { MissionState, Vec3 } from "../types/mission";
 import "./scene.css";
 import { LIVE_KEY, LiveLayer, liveObjectState } from "./LiveLayer";
+import { tracking } from "./tracking";
+export { setTracking, tracking } from "./tracking";
 import { MODEL_VISIBLE_KM, markerMaterial } from "./markers";
 
 export type CameraMode = "global" | "network" | "follow" | "conjunction" | "comparison" | "execution" | "free" | "cinematic" | "live_follow";
 export const CAMERA_MODES: { id: CameraMode; label: string }[] = [
-  { id: "global", label: "Globe" }, { id: "follow", label: "Satellite follow" },
+  { id: "global", label: "Globe (click a satellite to track it)" },
   { id: "conjunction", label: "Conjunction inspection" }, { id: "comparison", label: "Manoeuvre comparison (hypothetical)" },
 ];
 /** Visual enlargement of spacecraft models per camera mode (1 = true physical size). */
@@ -184,8 +186,7 @@ export const FREE_ZOOM_PRESETS_KM = [0.03, 1, 100, 2000, 30000];
 /** Camera modes for the live collision monitor. Legacy names (from older server cues) map onto these. */
 export function canonicalMode(m: string): CameraMode {
   if (m === "network" || m === "free") return "global";
-  if (m === "execution" || m === "live_follow") return "follow";
-  return (["global", "follow", "conjunction", "comparison"].includes(m) ? m : "global") as CameraMode;
+  return (["global", "conjunction", "comparison"].includes(m) ? m : "global") as CameraMode; // follow is tracking inside Globe
 }
 
 /** Focus point and local frame for the current mode, from the server's authoritative state (no smoothing). */
@@ -216,70 +217,107 @@ function rigFrame(m: MissionState, live: LiveMap) {
            midFrame: { up: mUp, side: mSide, pv: new THREE.Vector3().crossVectors(mSide, mUp) }, key: `${primId}:${m.session?.live?.selected ?? ""}:${!!prim}|${pair ? pair.a + "-" + pair.b : ""}|${wi?.id ?? ""}` };
 }
 
+
+const ease = (u: number) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
+
 function CameraRig({ mode, live, mission, focusRef, scaleRef, root }: {
   mode: CameraMode; freeTarget?: FreeTarget; freeZoom?: { km: number; n: number }; live: MutableRefObject<LiveMap>; mission: MutableRefObject<MissionState>;
   focusRef: MutableRefObject<THREE.Vector3>; scaleRef: MutableRefObject<number>; root: MutableRefObject<THREE.Group | null>;
 }) {
-  const { camera } = useThree();
-  const t0 = useRef(performance.now());
-  const lastShot = useRef(-1);
+  const { camera, gl } = useThree();
   const placed = useRef("");
-  useEffect(() => { t0.current = performance.now(); lastShot.current = -1; placed.current = ""; }, [mode]);
+  const trackedSel = useRef<number | null>(null);
+  // eased flight between two camera offsets (relative to the current focus): direction slerped, distance lerped in log space
+  const flight = useRef<{ t0: number; dur: number; from: THREE.Vector3; to: THREE.Vector3 } | null>(null);
+  useEffect(() => { placed.current = ""; }, [mode]);
+  useEffect(() => { // any user input cancels a flight (like God's Eye View)
+    const el = gl.domElement, stop = () => { flight.current = null; };
+    el.addEventListener("pointerdown", stop); el.addEventListener("wheel", stop, { passive: true });
+    return () => { el.removeEventListener("pointerdown", stop); el.removeEventListener("wheel", stop); };
+  }, [gl]);
+  const fly = (to: THREE.Vector3, dur = 1.6) => { flight.current = { t0: performance.now(), dur: dur * 1000, from: camera.position.clone(), to }; };
   useFrame(() => {
     // states computed in THIS frame (the shared map may still hold the previous frame: 120 m behind at 7.6 km/s)
-    const f = rigFrame(mission.current, mission.current.session?.operating_mode === "live_monitoring" ? liveStates(mission.current) : live.current);
+    const m = mission.current;
+    const f = rigFrame(m, m.session?.operating_mode === "live_monitoring" ? liveStates(m) : live.current);
     scaleRef.current = 1;
-    let shotName: string | null = null;
-    {
-      const km = 1 / 1000;
-      // focus follows the authoritative target exactly every frame (no lerp, no lag)
-      const focus = mode === "follow" && f.hasPrim ? f.pr : mode === "conjunction" && f.hasPair ? f.mid
-        : mode === "comparison" && (f.hasWhatif || f.hasPair) ? f.cmp : new THREE.Vector3();
-      focusRef.current.copy(focus);
+    const km = 1 / 1000;
+    const sel = m.session?.live?.selected ?? null;
+    let focus = new THREE.Vector3();
+    if (mode === "global") {
+      const want = tracking.on && f.hasPrim;
+      focus = want ? f.pr : new THREE.Vector3();
+      if (want !== tracking.applied || (want && sel !== trackedSel.current)) {
+        // re-base the camera on the new focus so nothing jumps, then fly
+        camera.position.add(focusRef.current).sub(focus);
+        if (want) {
+          const big = sel === 25544 ? 6 : 1; // ISS ~110 m; catalogue models ~10 m
+          fly(f.pv.clone().multiplyScalar(-0.035 * big * km).add(f.up.clone().multiplyScalar(0.012 * big * km)).add(f.side.clone().multiplyScalar(0.014 * big * km)), 2.2);
+        } else fly(camera.position.clone().setLength(Math.max(camera.position.length(), 3 * R_E)), 1.4); // back out to the whole globe
+        tracking.applied = want; trackedSel.current = sel;
+      }
+      if (placed.current !== "global") { placed.current = "global"; if (!tracking.applied) { camera.position.set(0, 7, 24); camera.up.set(0, 1, 0); } }
+    } else {
+      tracking.applied = false; trackedSel.current = null; flight.current = null;
+      focus = mode === "conjunction" && f.hasPair ? f.mid : mode === "comparison" && (f.hasWhatif || f.hasPair) ? f.cmp : new THREE.Vector3();
       const key = `${mode}|${f.key}`;
-      if (placed.current !== key) { // new mode or new target: hard cut to a default view
+      if (placed.current !== key) { // new mode or new pair: hard cut to a default view of the closest approach
         placed.current = key;
         camera.up.set(0, 1, 0);
-        if (mode === "follow" && f.hasPrim) {
-          const big = mission.current.session?.live?.selected === 25544 ? 6 : 1; // ISS is ~110 m across; catalogue models ~10 m
-          camera.position.copy(f.pv.clone().multiplyScalar(-0.03 * big * km).add(f.up.clone().multiplyScalar(0.01 * big * km)).add(f.side.clone().multiplyScalar(0.012 * big * km)));
-        }
-        else if ((mode === "conjunction" && f.hasPair) || (mode === "comparison" && (f.hasWhatif || f.hasPair))) {
+        if (f.hasPair || f.hasWhatif) {
           const d = THREE.MathUtils.clamp((mode === "comparison" ? f.cmpSep : f.sepKm) * 6 * km, 0.02, 3);
           camera.position.copy(f.midFrame.up.clone().multiplyScalar(d * 0.8).add(f.midFrame.side.clone().multiplyScalar(d)));
         } else camera.position.set(0, 7, 24);
         camera.lookAt(0, 0, 0);
       }
     }
+    focusRef.current.copy(focus); // exact, every frame (no lerp, no lag)
+    const fl = flight.current;
+    if (fl) {
+      const u = Math.min(1, (performance.now() - fl.t0) / fl.dur), e = ease(u);
+      const d0 = Math.max(fl.from.length(), 1e-9), d1 = Math.max(fl.to.length(), 1e-9);
+      const q = new THREE.Quaternion().setFromUnitVectors(fl.from.clone().divideScalar(d0), fl.to.clone().divideScalar(d1));
+      const dir = fl.from.clone().divideScalar(d0).applyQuaternion(new THREE.Quaternion().slerp(q, e));
+      camera.position.copy(dir.multiplyScalar(Math.exp(Math.log(d0) + (Math.log(d1) - Math.log(d0)) * e)));
+      camera.lookAt(0, 0, 0);
+      if (u >= 1) flight.current = null;
+    }
     if (root.current) root.current.position.copy(focusRef.current).negate(); // floating origin
-    (window as any).__vyomaCam = { mode, cam: camera.position.toArray(), focus: focusRef.current.toArray(), scale: 1, hasPrim: f.hasPrim, shot: shotName,
-      freeTarget: mode === "global" ? "earth" : null };
+    (window as any).__vyomaCam = { mode, cam: camera.position.toArray(), focus: focusRef.current.toArray(), scale: 1, hasPrim: f.hasPrim,
+      tracking: tracking.applied, flying: !!flight.current };
   });
-  return <RigControls mode={mode} />;
+  return <RigControls mode={mode} flying={flight} focusRef={focusRef} />;
 }
 
-/** Direct, damping-free orbit controls (instant response). Globe: Earth-centred, zoom toward the cursor, altitude-scaled
- *  speed, 30 km ground guard, slow auto-rotation that stops on any input and resumes after 4 s idle. */
-function RigControls({ mode }: { mode: CameraMode }) {
+/** Direct, damping-free orbit controls (instant response). Globe (not tracking): Earth-centred, zoom toward the cursor,
+ *  altitude-scaled speed, slow auto-rotation when idle. Tracking / inspection: orbit the target, zoom from metres to
+ *  the whole Earth. A 30 km ground guard applies everywhere. Trackpad swipe rotates; pinch / mouse wheel zooms. */
+function RigControls({ mode, flying, focusRef }: { mode: CameraMode; flying: MutableRefObject<unknown>; focusRef: MutableRefObject<THREE.Vector3> }) {
   const ctl = useRef<any>(null);
-  const { camera } = useThree();
-  const globe = mode === "global";
+  const { camera, gl } = useThree();
   const idleSince = useRef(performance.now());
   const busy = useRef(false);
+  const earthCentred = () => mode === "global" && !tracking.applied;
   useFrame(() => {
     const c = ctl.current;
     if (!c) return;
-    if (globe) {
+    c.enabled = !flying.current;
+    const ec = earthCentred();
+    c.zoomToCursor = ec;
+    c.screenSpacePanning = !ec;
+    c.minDistance = ec ? R_E * 1.005 : 0.000004; // 4 m from the tracked object
+    if (ec) {
       const d = camera.position.length(), alt = Math.max(0, d - R_E);
       const k = THREE.MathUtils.clamp((alt / d) * 1.4, 0.25, 1.0);
       c.rotateSpeed = k; c.panSpeed = k; c.zoomSpeed = THREE.MathUtils.clamp(alt / 2 + 2.0, 2.0, 4);
       if (d < R_E + 0.03) camera.position.setLength(R_E + 0.03);
-      c.autoRotate = !busy.current && performance.now() - idleSince.current > 4000;
+    } else {
+      c.rotateSpeed = 0.8; c.panSpeed = 0.8; c.zoomSpeed = 5; // ~1.3x per wheel notch: metres to the whole Earth in ~45 notches
+      const w = camera.position.clone().add(focusRef.current); // camera in Earth-centred coordinates
+      if (w.length() < R_E + 0.03) camera.position.copy(w.setLength(R_E + 0.03).sub(focusRef.current));
     }
+    c.autoRotate = ec && !busy.current && !flying.current && performance.now() - idleSince.current > 4000;
   });
-  // Trackpads: a two-finger swipe arrives as a wheel event and must ROTATE (like God's Eye View / Google Earth);
-  // a pinch arrives as ctrl+wheel and zooms. A notched mouse wheel (integer steps >= 50, no deltaX) still zooms.
-  const { gl } = useThree();
   useEffect(() => {
     const el = gl.domElement;
     const onWheel = (e: WheelEvent) => {
@@ -288,9 +326,10 @@ function RigControls({ mode }: { mode: CameraMode }) {
       const mouseNotch = e.deltaX === 0 && Math.abs(e.deltaY) >= 50 && Number.isInteger(e.deltaY);
       if (mouseNotch) return;
       e.preventDefault(); e.stopImmediatePropagation();
+      const ec = earthCentred();
       const target = c.target as THREE.Vector3, off = camera.position.clone().sub(target);
-      const d = off.length(), alt = globe ? Math.max(0.02, d - R_E) : d;
-      const k = (globe ? THREE.MathUtils.clamp(alt / d, 0.05, 1) : 1) * 0.004;
+      const d = off.length(), alt = ec ? Math.max(0.02, d - R_E) : d;
+      const k = (ec ? THREE.MathUtils.clamp(alt / d, 0.05, 1) : 1) * 0.004;
       const sph = new THREE.Spherical().setFromVector3(off.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(camera.up, new THREE.Vector3(0, 1, 0))));
       sph.theta -= e.deltaX * k; sph.phi = THREE.MathUtils.clamp(sph.phi - e.deltaY * k, 0.01, Math.PI - 0.01);
       const nOff = new THREE.Vector3().setFromSpherical(sph).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), camera.up));
@@ -301,10 +340,10 @@ function RigControls({ mode }: { mode: CameraMode }) {
     };
     el.addEventListener("wheel", onWheel, { passive: false, capture: true });
     return () => el.removeEventListener("wheel", onWheel, { capture: true } as EventListenerOptions);
-  }, [gl, camera, globe]);
+  }, [gl, camera, mode]); // eslint-disable-line react-hooks/exhaustive-deps
   return <OrbitControls ref={ctl} key={mode} makeDefault target={[0, 0, 0]} enableDamping={false} autoRotateSpeed={0.7}
     onStart={() => { busy.current = true; }} onEnd={() => { busy.current = false; idleSince.current = performance.now(); }}
-    minDistance={globe ? R_E * 1.005 : 0.00001} maxDistance={400} screenSpacePanning={!globe} zoomSpeed={3} zoomToCursor={globe} />;
+    maxDistance={400} zoomSpeed={3} />;
 }
 
 function PerfProbe({ out }: { out: MutableRefObject<PerfSample> }) {

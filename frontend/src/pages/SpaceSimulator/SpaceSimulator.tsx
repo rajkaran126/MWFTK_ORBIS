@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { CAMERA_MODES, canonicalMode, OrbitalScene, QUALITY, type CameraMode, type Overlays, type PerfSample } from "../../rendering/OrbitalScene";
+import { CAMERA_MODES, canonicalMode, OrbitalScene, setTracking, tracking, QUALITY, type CameraMode, type Overlays, type PerfSample } from "../../rendering/OrbitalScene";
 import { useMission, useMissionCommand } from "../../providers/MissionProvider";
 import { formatSimTime, simUtc } from "../../utils/format";
 import { ErrorBoundary, webglAvailable } from "../../components/ErrorBoundary";
@@ -37,7 +37,9 @@ export function SpaceSimulator() {
     const id = setInterval(() => setPerf({ ...perfRef.current }), 1000);
     const key = (e: KeyboardEvent) => {
       const n = Number(e.key);
-      if (n >= 1 && n <= CAMERA_MODES.length && !(e.target instanceof HTMLInputElement)) setMode(CAMERA_MODES[n - 1].id);
+      if (e.target instanceof HTMLInputElement) return;
+      if (e.key === "Escape") { setTracking(false); return; } // release the tracked satellite (God's Eye View)
+      if (n >= 1 && n <= CAMERA_MODES.length) setMode(CAMERA_MODES[n - 1].id);
     };
     const pick = (e: Event) => setMode(canonicalMode(String((e as CustomEvent).detail)));
     addEventListener("keydown", key);
@@ -143,7 +145,7 @@ export function SpaceSimulator() {
       )}
 
       <footer className="hud hud-br mono">
-        Live UTC from the server · keys 1–4 switch camera
+        Live UTC from the server · keys 1–3 switch camera · Esc stops tracking
       </footer>
     </div>
   );
@@ -182,9 +184,10 @@ function LiveHud() {
           <span key={k}><i style={{ background: live?.class_colors?.[k] ?? "#999" }} />{CLASS_NAMES[k] ?? k} {n}</span>))}
       </div>
       <div className="small muted-hud">Each dot is one real object from the public CelesTrak catalogue at its SGP4-estimated position. Dots are symbols with a fixed on-screen size;
-        the selected object is drawn as a model at true size when the camera is within 3 km. Dots behind the Earth are hidden.</div>
-      {!e ? <div className="small">Click any dot to open it as its satellite (camera 2) · Shift-click 2–4 dots to inspect their conjunctions (camera 3).</div> : (
+        the selected object is drawn as its model. Dots behind the Earth are hidden and cannot be picked.</div>
+      {!e ? <div className="small">Click any dot to fly to it and track it · Shift-click 2–4 dots to inspect their conjunctions (camera 2).</div> : (
         <>
+          <TrackBar name={e.name} />
           <div><b>{e.name}</b> <span className="mono">NORAD {e.norad_id}</span> · {e.class}</div>
           {est && est.norad_id === e.norad_id ? (
             <div className="mono small">alt {est.altitude_km.toFixed(1)} km · {est.speed_km_s.toFixed(3)} km/s · lat {est.latitude_deg.toFixed(2)}° lon {est.longitude_deg.toFixed(2)}°</div>
@@ -202,8 +205,7 @@ const CLASS_NAMES: Record<string, string> = {
 };
 
 const MODE_HINT: Partial<Record<CameraMode, string>> = {
-  global: "Drag or two-finger swipe rotates the Earth · pinch / wheel zooms toward the cursor · click a dot to open its satellite",
-  follow: "Drag or two-finger swipe rotates around the satellite (Earth turns behind it) · pinch / wheel zooms · click another dot to switch",
+  global: "Drag / two-finger swipe rotates · pinch / wheel zooms · click a satellite to fly to it and track it · Esc releases",
   conjunction: "Shift-click 2–4 dots to inspect their closest approaches · drag / wheel to inspect",
   comparison: "Hypothetical what-if for the inspected pair (Ground Station → Live Monitoring) · never moves a real spacecraft",
 };
@@ -216,4 +218,23 @@ function LiveClock() {
   if (!m.live) return <div className="hud-time mono">waiting for live state…</div>;
   const t = new Date(m.live.payload.unix * 1000 + (performance.now() - m.live.receivedAt));
   return <div className="hud-time mono">{t.toISOString().slice(0, 19).replace("T", " ")} UTC · live</div>;
+}
+
+/** Tracking status and controls for the selected satellite (God's Eye View-style tracked entity). */
+function TrackBar({ name }: { name: string }) {
+  const [on, setOn] = useState(tracking.on);
+  const [scale, setScale] = useState(1);
+  useEffect(() => {
+    const f = (e: Event) => setOn(Boolean((e as CustomEvent).detail));
+    addEventListener("vyoma:tracking", f);
+    const id = setInterval(() => setScale((window as any).__vyomaModelScale ?? 1), 300);
+    return () => { removeEventListener("vyoma:tracking", f); clearInterval(id); };
+  }, []);
+  return (
+    <div className="hud-row small">
+      {on ? <><span className="pill ok">TRACKING</span><span>{name}</span><button className="hud-btn" onClick={() => setTracking(false)}>Stop tracking (Esc)</button></>
+        : <button className="hud-btn" onClick={() => { window.dispatchEvent(new CustomEvent("vyoma:camera", { detail: "global" })); setTracking(true); }}>Track {name}</button>}
+      <span className="muted-hud">{scale >= 20000 ? "too far for the model: shown as its dot" : scale > 1.05 ? `model enlarged ×${scale < 100 ? scale.toFixed(1) : Math.round(scale).toLocaleString()} to stay visible — not to scale` : "model at true size"}</span>
+    </div>
+  );
 }

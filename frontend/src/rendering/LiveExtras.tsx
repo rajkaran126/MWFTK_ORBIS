@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { useMissionCommand } from "../providers/MissionProvider";
+import { setTracking } from "./tracking";
 import { eciToScene, propagate } from "../simulation/orbit";
 import type { MissionState, Vec3 } from "../types/mission";
 
@@ -228,9 +229,16 @@ export function ClickSelect({ mission, root, positions }: {
       const rect = el.getBoundingClientRect(), off = root.current?.position ?? new THREE.Vector3();
       let best = -1, bestD = 12;
       const v = new THREE.Vector3();
+      const camE = camera.position.clone().sub(off); // camera in Earth-centred scene coordinates
+      const w = new THREE.Vector3();
       for (let i = 0; i < Math.min(entries.length, pos.count); i++) {
-        v.set(pos.getX(i), pos.getY(i), pos.getZ(i)).add(off).project(camera);
+        w.set(pos.getX(i), pos.getY(i), pos.getZ(i));
+        v.copy(w).add(off).project(camera);
         if (v.z > 1) continue;
+        // objects hidden behind the Earth cannot be picked (God's Eye View behaviour)
+        const dvec = w.clone().sub(camE), L = dvec.length(); dvec.divideScalar(L);
+        const t = -camE.dot(dvec);
+        if (t > 0 && t < L && camE.clone().addScaledVector(dvec, t).length() < R_E_UNITS) continue;
         const sx = ((v.x + 1) / 2) * rect.width + rect.left, sy = ((1 - v.y) / 2) * rect.height + rect.top;
         const d = Math.hypot(sx - e.clientX, sy - e.clientY);
         if (d < bestD) { bestD = d; best = i; }
@@ -245,8 +253,10 @@ export function ClickSelect({ mission, root, positions }: {
         void send("LIVE_INSPECT", { norad_ids: next });
         window.dispatchEvent(new CustomEvent("vyoma:camera", { detail: "conjunction" }));
       } else {
+        // God's Eye View: clicking a satellite selects it, flies the camera to it and tracks it (Esc releases)
         void send("LIVE_SELECT", { norad_id: nid });
-        window.dispatchEvent(new CustomEvent("vyoma:camera", { detail: "follow" })); // the picked dot "pops out" as its model
+        window.dispatchEvent(new CustomEvent("vyoma:camera", { detail: "global" }));
+        setTracking(true);
       }
     };
     el.addEventListener("pointerdown", onDown);

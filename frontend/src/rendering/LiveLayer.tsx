@@ -8,7 +8,7 @@ import { useFrame } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import { eciDirToScene, eciToScene, M_PER_UNIT, propagate } from "../simulation/orbit";
-import { MODEL_VISIBLE_KM, markerMaterial } from "./markers";
+import { markerMaterial } from "./markers";
 import { ClickSelect, GroundTrack, InspectLayer, LocalArc, OrbitRing, ProximityLines } from "./LiveExtras";
 import type { MissionState, Vec3 } from "../types/mission";
 
@@ -35,6 +35,13 @@ export function liveObjectState(m: MissionState, i: number, now = frameNow()): {
 }
 
 const _p = new THREE.Vector3(), _w = new THREE.Vector3();
+const MIN_PX = 56, MAX_SCALE = 20000;
+/** Enlargement that keeps a model of physical size `sizeM` at least MIN_PX tall at distance `dist` (scene units). */
+function modelScale(dist: number, cam: THREE.PerspectiveCamera, sizeM: number): number {
+  const h = typeof window !== "undefined" ? window.innerHeight : 900;
+  const px = (sizeM / M_PER_UNIT) / (2 * dist * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)) * h;
+  return px >= MIN_PX ? 1 : MIN_PX / px;
+}
 const DOT_PX = 6, SELECTED_PX = 12;
 const MU = 398600.4418; // km^3/s^2
 
@@ -46,6 +53,8 @@ export function LiveLayer({ mission, root, scaleRef }: {
   const colors = ms.session?.live?.class_colors ?? {};
   const selected = ms.session?.live?.selected ?? null;
   const selIdx = useMemo(() => entries.findIndex((e) => e.norad_id === selected), [entries, selected]);
+  const selEntry = selIdx >= 0 ? entries[selIdx] : null;
+  const selSizeM = selected === 25544 ? 110 : selEntry && selEntry.class === "debris" && !/R\/B|ROCKET/i.test(selEntry.name) ? 1.2 : 11;
   // ONE Points object for the whole catalogue (one draw call): fixed-size round markers, colour = class.
   const points = useMemo(() => {
     const n = Math.max(1, entries.length);
@@ -103,7 +112,8 @@ export function LiveLayer({ mission, root, scaleRef }: {
     if (selIdx >= 0 && selGroup.current) {
       _p.set(pos.getX(selIdx), pos.getY(selIdx), pos.getZ(selIdx));
       const off = root.current?.position;
-      if (off && _w.copy(_p).add(off).distanceTo(camera.position) < MODEL_VISIBLE_KM / 1000) size.setX(selIdx, 0);
+      // the model replaces the dot while it is drawn at least MIN_PX tall (see modelScale); beyond that the dot returns
+      if (off && modelScale(_w.copy(_p).add(off).distanceTo(camera.position), camera as THREE.PerspectiveCamera, selSizeM) < MAX_SCALE) size.setX(selIdx, 0);
     }
     points.geometry.setDrawRange(0, n);
     pos.needsUpdate = true;
@@ -118,7 +128,12 @@ export function LiveLayer({ mission, root, scaleRef }: {
         // LVLH-like attitude used by the ISS: x (model truss) along orbit normal, y along velocity, z zenith
         const zen = r.clone().normalize(), h = new THREE.Vector3().crossVectors(zen, v).normalize(), yv = new THREE.Vector3().crossVectors(zen, h).normalize().negate();
         sg.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(h, yv, zen));
-        sg.scale.setScalar(scaleRef.current / M_PER_UNIT); // scaleRef is 1: true physical size
+        // God's Eye View / Cesium-style minimumPixelSize: true size up close; when zoomed out the model is enlarged just
+        // enough to stay MIN_PX tall (labelled "not to scale" on the HUD), up to MAX_SCALE, after which the dot takes over.
+        const dist = r.clone().add(root.current?.position ?? new THREE.Vector3()).distanceTo(camera.position);
+        const k = modelScale(dist, camera as THREE.PerspectiveCamera, selSizeM);
+        sg.scale.setScalar((scaleRef.current * Math.min(k, MAX_SCALE)) / M_PER_UNIT);
+        (window as any).__vyomaModelScale = k;
       }
     } else if (sg) sg.visible = false;
   });
