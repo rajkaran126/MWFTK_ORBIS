@@ -342,3 +342,8 @@ Details: [docs/SCIENTIFIC_METHODOLOGY.md](docs/SCIENTIFIC_METHODOLOGY.md).
 Deployment on two laptops: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) · Tests and measured benchmarks: [docs/TEST_REPORT.md](docs/TEST_REPORT.md).
 
 Progress and honest acceptance results: [docs/DEVELOPMENT_PROGRESS.md](docs/DEVELOPMENT_PROGRESS.md).
+
+## Contributors
+
+* **Karan** (`rajkaran12666@gmail.com`)
+* **Joel Jacob Roji** (`joeljacobroji06@gmail.com`)
