@@ -100,8 +100,13 @@ export function GroundTrack({ mission }: { mission: MutableRefObject<MissionStat
     l.frustumCulled = false;
     return l;
   }, []);
+  const lastSample = useRef<unknown>(null);
   useFrame(() => {
-    const m = mission.current, gm = liveGmst(m);
+    const m = mission.current;
+    // ground geometry only changes with each 1 Hz sample: rebuild then, not every frame
+    if (m.live?.payload === lastSample.current && lastSample.current !== null && track.userData.gt === gt) return;
+    lastSample.current = m.live?.payload ?? null; track.userData.gt = gt;
+    const gm = liveGmst(m);
     const pos = track.geometry.getAttribute("position") as THREE.BufferAttribute;
     gt.forEach(([la, lo], i) => { const v = ecefToScene(la, lo, 8, gm); pos.setXYZ(i, v.x, v.y, v.z); });
     pos.needsUpdate = true;
@@ -181,11 +186,71 @@ export function ClickSelect({ mission, root, positions }: {
         const d = Math.hypot(sx - e.clientX, sy - e.clientY);
         if (d < bestD) { bestD = d; best = i; }
       }
-      if (best >= 0) void send("LIVE_SELECT", { norad_id: entries[best].norad_id });
+      if (best < 0) return;
+      const nid = entries[best].norad_id;
+      if (e.shiftKey || e.ctrlKey || e.metaKey) { // build a multi-satellite conjunction-inspection set
+        const cur = mission.current.session?.live?.inspect?.norad_ids ?? [];
+        const sel = mission.current.session?.live?.selected;
+        const base = cur.length ? cur : sel != null ? [sel] : [];
+        const next = base.includes(nid) ? base.filter((x) => x !== nid) : [...base, nid].slice(-4);
+        void send("LIVE_INSPECT", { norad_ids: next });
+        window.dispatchEvent(new CustomEvent("vyoma:camera", { detail: "conjunction" }));
+      } else {
+        void send("LIVE_SELECT", { norad_id: nid });
+        window.dispatchEvent(new CustomEvent("vyoma:camera", { detail: "follow" })); // the picked dot "pops out" as its model
+      }
     };
     el.addEventListener("pointerdown", onDown);
     el.addEventListener("pointerup", onUp);
     return () => { el.removeEventListener("pointerdown", onDown); el.removeEventListener("pointerup", onUp); };
   }, [camera, gl, mission, positions, root, send]);
   return null;
+}
+
+/** Multi-satellite conjunction inspection (Cam 3) and hypothetical what-if (Cam 4). For every inspected pair: a live line
+ *  between the two objects now (labelled by colour: red < 10 km, amber < 50 km, grey beyond), and at the predicted TCA
+ *  both positions joined by a magenta miss-distance segment. What-if: the twin's original (grey) and hypothetical
+ *  revised (green) arcs of the primary, plus both TCA segments. All geometry comes from the server. */
+export function InspectLayer({ mission, positions, index }: {
+  mission: MutableRefObject<MissionState>; positions: () => THREE.BufferAttribute; index: Map<number, number>;
+}) {
+  const MAXP = 6;
+  const make = (n: number, mat: THREE.LineBasicMaterial) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    const l = new THREE.LineSegments(g, mat); l.frustumCulled = false; return l;
+  };
+  const now = useMemo(() => make(MAXP * 2, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9 })), []);
+  const tca = useMemo(() => make(MAXP * 2 + 4, new THREE.LineBasicMaterial({ vertexColors: true })), []);
+  const arc = (color: string) => { const l = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9 })); l.frustumCulled = false; return l; };
+  const orig = useMemo(() => arc("#9aa3b8"), []), rev = useMemo(() => arc("#3ddc84"), []);
+  const inspect = mission.current.session?.live?.inspect, wi = mission.current.session?.live?.whatif;
+  useEffect(() => {
+    const pos = tca.geometry.getAttribute("position") as THREE.BufferAttribute, col = tca.geometry.getAttribute("color") as THREE.BufferAttribute;
+    const c = new THREE.Color("#ff4fd8"); let k = 0;
+    const seg = (a: Vec3, b: Vec3, color: THREE.Color) => {
+      const p = eciToScene(a), q = eciToScene(b);
+      pos.setXYZ(k, p[0], p[1], p[2]); col.setXYZ(k++, color.r, color.g, color.b);
+      pos.setXYZ(k, q[0], q[1], q[2]); col.setXYZ(k++, color.r, color.g, color.b);
+    };
+    (inspect?.pairs ?? []).slice(0, MAXP).forEach((p) => seg(p.r_a_tca_km, p.r_b_tca_km, c));
+    if (wi?.revised) seg(wi.revised.r_a_tca_km, wi.revised.r_b_tca_km, new THREE.Color("#3ddc84"));
+    pos.needsUpdate = col.needsUpdate = true; tca.geometry.setDrawRange(0, k);
+    const pts = (t: Vec3[]) => new THREE.BufferGeometry().setFromPoints(t.map((r) => new THREE.Vector3(...eciToScene(r))));
+    orig.geometry.dispose(); rev.geometry.dispose();
+    orig.geometry = pts(wi?.trajectory_original ?? []); rev.geometry = pts(wi?.trajectory_revised ?? []);
+  }, [inspect, wi, tca, orig, rev]);
+  useFrame(() => {
+    const src = positions(), pos = now.geometry.getAttribute("position") as THREE.BufferAttribute, col = now.geometry.getAttribute("color") as THREE.BufferAttribute;
+    const pairs = mission.current.session?.live?.inspect?.pairs ?? [], c = new THREE.Color(); let k = 0;
+    for (const p of pairs.slice(0, MAXP)) {
+      const ia = index.get(p.a), ib = index.get(p.b);
+      if (ia == null || ib == null) continue;
+      c.set(p.miss_km < 10 ? "#ff3b30" : p.miss_km < 50 ? "#ffb347" : "#9aa3b8");
+      for (const i of [ia, ib]) { pos.setXYZ(k, src.getX(i), src.getY(i), src.getZ(i)); col.setXYZ(k++, c.r, c.g, c.b); }
+    }
+    pos.needsUpdate = col.needsUpdate = true; now.geometry.setDrawRange(0, k);
+  });
+  return <group><primitive object={now} /><primitive object={tca} /><primitive object={orig} /><primitive object={rev} /></group>;
 }

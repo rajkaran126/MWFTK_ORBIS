@@ -109,6 +109,7 @@ export function LiveMonitoring() {
       </div>
 
       {sel && mode === "live_monitoring" && <LiveAnalytics />}
+      {mode === "live_monitoring" && <ConjunctionInspection />}
 
       <section className="gs-panel">
         <h2>Spacecraft catalogue</h2>
@@ -199,6 +200,75 @@ function LiveAnalytics() {
                 <td>{p.satellite_sunlit_at_peak == null ? "—" : p.satellite_sunlit_at_peak ? "yes" : "eclipsed"}</td></tr>)}</tbody></table>
           ) : <p className="small">No pass above {ps.min_elevation_deg}° in the next {ps.window_hours} h.</p>}
         </>) : <p className="muted small">Select a spacecraft to compute passes.</p>}
+      </section>
+    </div>
+  );
+}
+
+/** Multi-satellite conjunction inspection (shared with the simulator's Cam 3) and a clearly separated hypothetical what-if. */
+function ConjunctionInspection() {
+  const m = useMission();
+  const send = useMissionCommand();
+  const live = m.session?.live;
+  const ins = live?.inspect, wi = live?.whatif;
+  const [ids, setIds] = useState("");
+  const [lead, setLead] = useState(10);
+  const [target, setTarget] = useState(5);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const near = m.live?.payload.nearest ?? [];
+  const run = async (type: "LIVE_INSPECT" | "LIVE_WHATIF", payload: Record<string, unknown>) => {
+    setBusy(type); setMsg(null);
+    const r = await send(type, payload);
+    setBusy(null); if (!r.ok) setMsg(r.reason ?? "rejected");
+  };
+  const t = (iso: string) => iso.slice(0, 19).replace("T", " ") + " UTC";
+  const parsed = ids.split(/[\s,]+/).map(Number).filter((x) => Number.isInteger(x) && x > 0);
+  return (
+    <div className="cdm-grid">
+      <section className="gs-panel">
+        <h2>Conjunction inspection (2–4 objects)</h2>
+        <p className="muted small">Enter NORAD IDs, or Shift-click dots on the simulator. Pairwise SGP4 closest approach over the next 24 h,
+          shown on the simulator's “Conjunction inspection” camera. No covariance: miss distance only — no collision probability.</p>
+        <div className="panel-tools">
+          <input placeholder="e.g. 20580, 19573, 14699" value={ids} onChange={(e) => setIds(e.target.value)} />
+          <button className="btn primary" disabled={!!busy || parsed.length < 2} onClick={() => run("LIVE_INSPECT", { norad_ids: parsed.slice(0, 4) })}>Inspect</button>
+          {live?.selected != null && near.length > 0 && (
+            <button className="btn" disabled={!!busy} onClick={() => run("LIVE_INSPECT", { norad_ids: [live.selected, ...near.slice(0, 2).map((o) => o.norad_id)] })}>Selected + 2 nearest</button>)}
+          {ins && <button className="btn" disabled={!!busy} onClick={() => run("LIVE_INSPECT", { norad_ids: [] })}>Clear</button>}
+        </div>
+        {busy === "LIVE_INSPECT" && <p className="muted small">Computing…</p>}
+        {ins && (<>
+          <table className="log-table"><thead><tr><th>Pair</th><th>Miss distance</th><th>TCA</th><th>Rel. speed</th><th>Now</th></tr></thead>
+            <tbody>{ins.pairs.map((p) => <tr key={`${p.a}-${p.b}`}><td>{p.name_a} / {p.name_b}</td>
+              <td className="mono" style={{ color: p.miss_km < 10 ? "#ff6b61" : undefined }}>{p.miss_km.toFixed(2)} km</td>
+              <td className="mono">{t(p.tca_utc)}</td><td className="mono">{p.rel_speed_km_s.toFixed(2)} km/s</td><td className="mono">{p.current_distance_km.toFixed(0)} km</td></tr>)}</tbody></table>
+          <p className="muted small">{ins.method} · {ins.seconds.toFixed(2)} s · {ins.disclaimer}</p>
+        </>)}
+      </section>
+      <section className="gs-panel">
+        <h2>Hypothetical what-if <span className="pill">DIGITAL TWIN · NOT LIVE</span></h2>
+        <p className="muted small">For the closest inspected pair: both objects' current SGP4 states seed a DOP853 + J2 twin; SLSQP finds the smallest
+          delta-v (first object, burn after the lead time) that reaches the separation target. If the twin already exceeds the target, no burn is proposed.
+          The twin is checked against SGP4 and flagged when it is not representative. No spacecraft is commanded.</p>
+        <div className="panel-tools">
+          <label>Lead <input type="number" min={1} max={360} value={lead} onChange={(e) => setLead(Number(e.target.value))} style={{ width: 64 }} /> min</label>
+          <label>Target <input type="number" min={0.5} max={100} step={0.5} value={target} onChange={(e) => setTarget(Number(e.target.value))} style={{ width: 64 }} /> km</label>
+          <button className="btn primary" disabled={!!busy || !ins?.pairs.length} onClick={() => run("LIVE_WHATIF", { lead_s: lead * 60, target_km: target })}>Run what-if</button>
+        </div>
+        {busy === "LIVE_WHATIF" && <p className="muted small">Integrating the twin and optimising…</p>}
+        {wi && (<>
+          <dl className="kv">
+            <dt>Pair</dt><dd>{wi.name_primary} / {wi.name_secondary}</dd>
+            <dt>SGP4 reference miss</dt><dd className="mono">{wi.sgp4_reference.miss_km.toFixed(2)} km at {t(wi.sgp4_reference.tca_utc)}</dd>
+            <dt>Twin miss (no burn)</dt><dd className="mono">{wi.original.miss_km.toFixed(2)} km (twin vs SGP4 {wi.twin_vs_sgp4_km.toFixed(2)} km)</dd>
+            <dt>Hypothetical burn</dt><dd className="mono">{wi.burn_utc && !wi.revised ? "no feasible burn within the limits (see checks)" : wi.burn_utc ? `${wi.dv_m_s.toFixed(3)} m/s RTN [${wi.dv_rtn_m_s.map((x) => x.toFixed(3)).join(", ")}] at ${t(wi.burn_utc)}` : "none required"}</dd>
+            {wi.revised && <><dt>Twin miss after burn</dt><dd className="mono">{wi.revised.miss_km.toFixed(2)} km</dd></>}
+          </dl>
+          <ul className="small">{wi.constraints.map((c) => <li key={c.constraint} style={{ color: c.passed ? undefined : "#ff6b61" }}>{c.passed ? "✓" : "✗"} {c.constraint}: {c.detail}</li>)}</ul>
+          <p className="muted small">{wi.disclaimer} · {wi.seconds.toFixed(1)} s</p>
+        </>)}
+        {msg && <p className="error small">{msg}</p>}
       </section>
     </div>
   );

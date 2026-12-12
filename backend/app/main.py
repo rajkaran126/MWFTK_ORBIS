@@ -38,6 +38,8 @@ async def lifespan(app: FastAPI):
     for s in app.state.sessions.all():
         s.models_ready = lambda: app.state.predictions.status == "ok"
         s.live_monitor = app.state.live
+        if settings.vyoma_default_mode in ("simulation", "live_monitoring"):
+            s.operating_mode = settings.vyoma_default_mode
     loop = asyncio.create_task(simulation_loop(app, settings.vyoma_state_hz))
     log.info("VYOMA backend started", extra={"ctx": {"session": settings.vyoma_default_session_id, "state_hz": settings.vyoma_state_hz}})
     yield

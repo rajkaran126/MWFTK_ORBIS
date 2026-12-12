@@ -10,7 +10,8 @@ export type ServerEventType =
   | "SIMULATION_RESET" | "COMMAND_ACK" | "COMMAND_REJECTED" | "HEARTBEAT" | "ERROR"
   | "CAMERA_REQUESTED" | "EVENT_LOGGED" | "MANOEUVRE_REJECTED"
   | "MODE_CHANGED" | "LIVE_CATALOGUE" | "LIVE_STATE" | "LIVE_SELECTED" | "UI_NAVIGATE"
-  | "OPTIMIZATION_READY" | "COUNTERFACTUALS_READY" | "BRANCH_SELECTED" | "SCREENING_READY" | "LIVE_SCREENING"; // VYOMA additions
+  | "OPTIMIZATION_READY" | "COUNTERFACTUALS_READY" | "BRANCH_SELECTED" | "SCREENING_READY" | "LIVE_SCREENING"
+  | "LIVE_INSPECT" | "LIVE_WHATIF"; // VYOMA additions
 
 export type CommandType =
   | "PLAY" | "PAUSE" | "SET_TIME_SCALE" | "LOAD_SCENARIO" | "RESET_SCENARIO" | "SEEK_SIMULATION"
@@ -18,7 +19,7 @@ export type CommandType =
   | "REJECT_MANOEUVRE" | "START_PRESENTATION" | "PAUSE_PRESENTATION" | "RESUME_PRESENTATION"
   | "NEXT_PRESENTATION_STAGE" | "REQUEST_CAMERA" | "ASSESS_DECISION" | "EXIT_PRESENTATION"
   | "SET_OPERATING_MODE" | "LIVE_SELECT" | "LIVE_REFRESH"
-  | "OPTIMIZE_MANOEUVRE" | "BUILD_COUNTERFACTUALS" | "SELECT_BRANCH" | "RUN_SCREENING" | "LIVE_SCREEN";
+  | "OPTIMIZE_MANOEUVRE" | "BUILD_COUNTERFACTUALS" | "SELECT_BRANCH" | "RUN_SCREENING" | "LIVE_SCREEN" | "LIVE_INSPECT" | "LIVE_WHATIF";
 
 export const TIME_SCALES = [1, 10, 60, 600, 3600] as const;
 
@@ -120,12 +121,26 @@ export interface LiveMeta {
   passes?: { observer: { lat_deg: number; lon_deg: number }; observer_name?: string; min_elevation_deg: number; window_hours: number; method: string;
     passes: { rise_utc: string; peak_utc: string; set_utc: string; max_elevation_deg: number; duration_s: number; satellite_sunlit_at_peak: boolean | null }[] };
   screening?: LiveScreening | null;
+  inspect?: LiveInspect | null;
+  whatif?: LiveWhatIf | null;
 }
 export interface NearObject { norad_id: number; name: string; class: string; distance_km: number; relative_speed_km_s: number; r_km: Vec3 }
 export interface LiveScreening {
   selected: number; window_hours: number; step_s: number; report_threshold_km: number; population: number; computed_utc: string; seconds: number;
   method: string; disclaimer: string; co_located: { norad_id: number; name: string; max_separation_km: number }[];
   events: { norad_id: number; name: string; class: string; tca_utc: string; miss_km: number; element_ages_days: number[] }[];
+}
+export interface InspectPair {
+  a: number; b: number; name_a: string; name_b: string; tca_utc: string; miss_km: number; rel_speed_km_s: number;
+  r_a_tca_km: Vec3; r_b_tca_km: Vec3; current_distance_km: number; window_hours: number;
+}
+export interface LiveInspect { norad_ids: number[]; pairs: InspectPair[]; computed_utc: string; method: string; disclaimer: string; seconds: number }
+export interface WhatIfOutcome { miss_km: number; tca_utc: string; r_a_tca_km: Vec3; r_b_tca_km: Vec3 }
+export interface LiveWhatIf {
+  id: string; primary: number; secondary: number; name_primary: string; name_secondary: string; burn_utc: string;
+  dv_rtn_m_s: Vec3; dv_m_s: number; original: WhatIfOutcome; revised: WhatIfOutcome | null; sgp4_reference: { miss_km: number; tca_utc: string };
+  twin_vs_sgp4_km: number; representative: boolean; trajectory_original: Vec3[]; trajectory_revised: Vec3[];
+  constraints: { constraint: string; passed: boolean; detail: string }[]; method: string; disclaimer: string; seconds: number;
 }
 export interface LiveEstimate {
   norad_id: number; name: string; utc: string; provenance: "propagated_estimate"; r_km: Vec3; v_km_s: Vec3; frame: string;

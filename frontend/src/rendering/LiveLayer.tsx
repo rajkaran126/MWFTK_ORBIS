@@ -3,24 +3,33 @@
 // dead-reckoned with its own state vector (two-body, <= 2 s) — interpolation only, never a new state.
 // Rendering: every object is a round marker with a FIXED on-screen size (one draw call), colour = class. Markers are
 // symbols, not to scale. The selected object gets its orbit and, within 3 km of the camera, its model at true size.
-import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
+import { Suspense, useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import { useFrame } from "@react-three/fiber";
+import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import { eciDirToScene, eciToScene, M_PER_UNIT, propagate } from "../simulation/orbit";
 import { MODEL_VISIBLE_KM, markerMaterial } from "./markers";
-import { ClickSelect, GroundTrack, OrbitRing, ProximityLines } from "./LiveExtras";
+import { ClickSelect, GroundTrack, InspectLayer, OrbitRing, ProximityLines } from "./LiveExtras";
 import type { MissionState, Vec3 } from "../types/mission";
 
 export const LIVE_KEY = "LIVE"; // key of the selected live object in the scene's per-frame state map
 
-/** State of catalogue index i, dead-reckoned from the last authoritative sample (max 2 s). */
-export function liveObjectState(m: MissionState, i: number, now = performance.now()): { r: Vec3; v: Vec3 } | null {
+/** One timestamp per frame: every useFrame of a frame runs in one task, so the value is reset by a microtask after it.
+ *  Camera, markers and model then all use the same instant (no metre-level disagreement at 7.6 km/s). */
+let _frameNow: number | null = null;
+export function frameNow(): number {
+  if (_frameNow === null) { _frameNow = performance.now(); queueMicrotask(() => { _frameNow = null; }); }
+  return _frameNow;
+}
+
+/** State of catalogue index i, dead-reckoned from the last authoritative sample. */
+export function liveObjectState(m: MissionState, i: number, now = frameNow()): { r: Vec3; v: Vec3 } | null {
   const p = m.live?.payload;
   if (!p) return null;
   const r = [p.r_km[3 * i], p.r_km[3 * i + 1], p.r_km[3 * i + 2]];
   const v = [p.v_km_s[3 * i], p.v_km_s[3 * i + 1], p.v_km_s[3 * i + 2]];
   if (r.some((x) => x == null) || v.some((x) => x == null)) return null;
-  const dt = Math.min(2, (now - (m.live?.receivedAt ?? now)) / 1000);
+  const dt = Math.min(30, (now - (m.live?.receivedAt ?? now)) / 1000);
   const [rr, vv] = propagate(r as Vec3, v as Vec3, dt);
   return { r: rr, v: vv };
 }
@@ -52,17 +61,19 @@ export function LiveLayer({ mission, root, scaleRef }: {
 
   // screening hits (red) and stale element sets (dimmed) — God's Eye View-style data-quality styling
   const flagged = useMemo(() => new Set((ms.session?.live?.screening?.events ?? []).map((e) => e.norad_id)), [ms.session?.live?.screening]);
-  const baseSize = useMemo(() => entries.map((e, i) => (i === selIdx ? SELECTED_PX : flagged.has(e.norad_id) ? 10 : e.freshness === "stale" ? 4 : DOT_PX)), [entries, selIdx, flagged]);
+  const inspected = useMemo(() => new Set(ms.session?.live?.inspect?.norad_ids ?? []), [ms.session?.live?.inspect]);
+  const index = useMemo(() => new Map(entries.map((e, i) => [e.norad_id, i])), [entries]);
+  const baseSize = useMemo(() => entries.map((e, i) => (i === selIdx ? SELECTED_PX : inspected.has(e.norad_id) ? 11 : flagged.has(e.norad_id) ? 10 : e.freshness === "stale" ? 4 : DOT_PX)), [entries, selIdx, flagged, inspected]);
   useEffect(() => {
     const col = points.geometry.getAttribute("color") as THREE.BufferAttribute;
     const c = new THREE.Color();
     entries.forEach((e, i) => {
-      c.set(i === selIdx ? "#ffffff" : flagged.has(e.norad_id) ? "#ff3b30" : colors[e.class] ?? "#9aa3b8");
+      c.set(i === selIdx ? "#ffffff" : inspected.has(e.norad_id) ? "#ff4fd8" : flagged.has(e.norad_id) ? "#ff3b30" : colors[e.class] ?? "#9aa3b8");
       if (e.freshness === "stale" && i !== selIdx) c.multiplyScalar(0.45);
       col.setXYZ(i, c.r, c.g, c.b);
     });
     col.needsUpdate = true;
-  }, [entries, colors, selIdx, points, flagged]);
+  }, [entries, colors, selIdx, points, flagged, inspected]);
 
   useFrame(({ camera }) => {
     const m = mission.current, p = m.live?.payload;
@@ -70,7 +81,7 @@ export function LiveLayer({ mission, root, scaleRef }: {
     const size = points.geometry.getAttribute("size") as THREE.BufferAttribute;
     if (!p || p.catalogue_version !== m.session?.live?.catalogue_version) { points.geometry.setDrawRange(0, 0); return; }
     const n = Math.min(entries.length, p.r_km.length / 3);
-    const dt = Math.min(2, (performance.now() - (m.live?.receivedAt ?? 0)) / 1000);
+    const dt = Math.min(30, (frameNow() - (m.live?.receivedAt ?? 0)) / 1000); // keep moving if a sample is late (no freeze-then-jump)
     for (let i = 0; i < n; i++) {
       const x = p.r_km[3 * i], y = p.r_km[3 * i + 1], z = p.r_km[3 * i + 2];
       if (x == null || y == null || z == null) { size.setX(i, 0); continue; } // SGP4 failed for this object: not drawn
@@ -119,23 +130,34 @@ export function LiveLayer({ mission, root, scaleRef }: {
       <OrbitRing mission={mission} root={root} />
       <GroundTrack mission={mission} />
       <ProximityLines mission={mission} />
+      <InspectLayer mission={mission} index={index} positions={() => points.geometry.getAttribute("position") as THREE.BufferAttribute} />
       <ClickSelect mission={mission} root={root} positions={() => points.geometry.getAttribute("position") as THREE.BufferAttribute} />
       <group ref={selGroup} visible={false}>
-        {selIdx >= 0 && (isIss ? <IssModel mission={mission} /> : <GenericSatellite />)}
+        {selIdx >= 0 && (isIss ? <IssModel mission={mission} /> : <Suspense fallback={null}><CatalogueModel entry={entries[selIdx]} /></Suspense>)}
       </group>
     </group>
   );
 }
 
-/** Generic stand-in for a non-ISS object (no public model): neutral bus + panels, clearly not a specific spacecraft. */
-function GenericSatellite() {
-  return (
-    <group>
-      <mesh><boxGeometry args={[2, 2, 2]} /><meshStandardMaterial color="#b8bcc6" metalness={0.6} roughness={0.4} /></mesh>
-      <mesh position={[3.6, 0, 0]}><boxGeometry args={[5, 0.06, 1.6]} /><meshStandardMaterial color="#1d2a55" metalness={0.3} roughness={0.5} /></mesh>
-      <mesh position={[-3.6, 0, 0]}><boxGeometry args={[5, 0.06, 1.6]} /><meshStandardMaterial color="#1d2a55" metalness={0.3} roughness={0.5} /></mesh>
-    </group>
-  );
+// Model axes inside the selection group (x = orbit normal, y = velocity, z = zenith): the Blender assets use
+// +X forward and +Y up (glTF), so rotate them to forward = velocity, up = zenith.
+const GLB_BASIS = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
+  new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0)));
+
+/** The selected catalogue object "pops out" as a model at true size: the VYOMA Blender satellite for payloads,
+ *  the Blender rocket body for rocket bodies, a small neutral fragment for other debris. */
+function CatalogueModel({ entry }: { entry: { name: string; class: string } }) {
+  const rocket = /R\/B|ROCKET/i.test(entry.name);
+  if (entry.class === "debris" && !rocket) {
+    return <mesh><icosahedronGeometry args={[0.6, 0]} /><meshStandardMaterial color="#8d8f96" metalness={0.5} roughness={0.6} flatShading /></mesh>;
+  }
+  return <GlbModel url={rocket ? "/assets/models/secondary-rocket-body.glb" : "/assets/models/vyoma-primary.glb"} />;
+}
+
+function GlbModel({ url }: { url: string }) {
+  const { scene } = useGLTF(url);
+  const obj = useMemo(() => scene.clone(true), [scene]);
+  return <group quaternion={GLB_BASIS}><primitive object={obj} /></group>;
 }
 
 // ------------------------------------------------------------------ procedural ISS (original VYOMA model)

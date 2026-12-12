@@ -120,6 +120,8 @@ class MissionSession:
     live_track: list = field(default_factory=list)
     live_extra: dict = field(default_factory=dict)      # ground track + passes for the selection
     live_screening: dict | None = None
+    live_inspect: dict | None = None
+    live_whatif: dict | None = None
     live_monitor: object = None
     # Phase 09 — optimisation report, counterfactual branch set, synchronised branch selection
     optimization: dict | None = None
@@ -414,7 +416,7 @@ class MissionSession:
         sel = m.entry(self.live_selected) if self.live_selected is not None else None
         out = {"available": True, **m.meta(), "selected": self.live_selected, "selected_entry": sel,
                "track": self.live_track, "track_provenance": "propagated_estimate (SGP4 forecast of one orbit)",
-               **self.live_extra, "screening": self.live_screening}
+               **self.live_extra, "screening": self.live_screening, "inspect": self.live_inspect, "whatif": self.live_whatif}
         if self.operating_mode == "live_monitoring":
             out["entries"] = m.entries
         return out
@@ -430,7 +432,7 @@ class MissionSession:
                 raise CommandError(f"mode must be one of {list(OPERATING_MODES)}")
             if mode == "live_monitoring" and self.presentation.get("active"):
                 raise CommandError("a presentation is running — exit it before switching to live monitoring")
-            if mode == "live_monitoring" and (m is None or not m.entries):
+            if mode == "live_monitoring" and (m is None or (not m.entries and not m.loading and m.loaded_at is not None)):
                 raise CommandError("live catalogue not loaded yet (see provider status)")
             if mode == "live_monitoring":
                 self.clock.running = False  # the simulation clock holds; live mode runs on the UTC clock

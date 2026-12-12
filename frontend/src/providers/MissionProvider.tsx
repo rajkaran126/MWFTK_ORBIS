@@ -122,6 +122,8 @@ export function MissionProvider({ children }: { children: ReactNode }) {
               return s.session ? { ...next, session: { ...s.session, live: { ...(s.session.live ?? { available: true }), ...msg.payload } } } : next;
             case "LIVE_STATE":
               return { ...next, live: { payload: msg.payload, receivedAt: performance.now(), prev: s.live?.payload.catalogue_version === msg.payload.catalogue_version ? s.live?.payload : undefined } };
+            case "LIVE_INSPECT": case "LIVE_WHATIF":
+              return s.session ? { ...next, session: { ...s.session, live: { ...(s.session.live ?? { available: true }), ...msg.payload } } } : next;
             case "LIVE_SCREENING":
               return s.session ? { ...next, session: { ...s.session, live: { ...(s.session.live ?? { available: true }), screening: msg.payload.screening } } } : next;
             case "BRANCH_SELECTED":

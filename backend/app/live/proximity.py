@@ -194,3 +194,55 @@ def ground_track(monitor, norad_id: int, samples: int = 180) -> list[list[float]
         lat, lon, _ = geodetic(m @ np.array(r), t0 + timedelta(seconds=dt))
         pts.append([round(lat, 3), round(lon, 3)])
     return pts
+
+
+def _j2000(jd_full: float, r_teme) -> np.ndarray:
+    m = np.array(precession_mod_to_j2000(jd_full + 69.184 / 86400.0))
+    return m @ np.asarray(r_teme, dtype=float)
+
+
+def pair_tca(monitor, a: int, b: int, hours: float = 24.0, step: float = 30.0) -> dict | None:
+    """Closest approach between two catalogued objects over the next `hours` (SGP4 grid + bounded Brent)."""
+    ia, ib = monitor.index.get(a), monitor.index.get(b)
+    if ia is None or ib is None or ia == ib:
+        return None
+    sa, sb = monitor.sets[ia].satrec, monitor.sets[ib].satrec
+    t0 = datetime.now(timezone.utc)
+    jd, fr = jd_of(t0)
+    offs = np.arange(0.0, hours * 3600 + 1e-9, step)
+    ea, ra, va = sa.sgp4_array(np.full(offs.shape, jd), fr + offs / 86400.0)
+    eb, rb, vb = sb.sgp4_array(np.full(offs.shape, jd), fr + offs / 86400.0)
+    d = np.linalg.norm(ra - rb, axis=1)
+    d[(ea != 0) | (eb != 0)] = np.inf
+    if not np.isfinite(d).any():
+        return None
+    def dist(t):
+        e1, r1, _ = sa.sgp4(jd, fr + t / 86400.0)
+        e2, r2, _ = sb.sgp4(jd, fr + t / 86400.0)
+        return math.dist(r1, r2) if e1 == 0 and e2 == 0 else float("inf")
+    # A coarse grid can straddle the true minimum (15 km/s x 30 s = 450 km between samples): refine EVERY local minimum
+    # that could hide a closer approach, then keep the best.
+    vrel = float(np.nanmax(np.linalg.norm(va - vb, axis=1)[np.isfinite(d)])) if np.isfinite(d).any() else 15.0
+    reach = float(np.min(d)) + vrel * step
+    cands = [k for k in range(len(d)) if np.isfinite(d[k]) and d[k] <= reach and (k == 0 or d[k] <= d[k - 1]) and (k == len(d) - 1 or d[k] <= d[k + 1])]
+    res = min((minimize_scalar(dist, bounds=(offs[max(0, k - 1)], offs[min(len(offs) - 1, k + 1)]), method="bounded", options={"xatol": 0.01})
+               for k in cands), key=lambda r: r.fun)
+    t = float(res.x)
+    _, r1, v1 = sa.sgp4(jd, fr + t / 86400.0)
+    _, r2, v2 = sb.sgp4(jd, fr + t / 86400.0)
+    jt = jd + fr + t / 86400.0
+    ea_, rr = monitor.entries[ia], monitor.entries[ib]
+    return {"a": a, "b": b, "name_a": ea_["name"], "name_b": rr["name"], "tca_utc": (t0 + timedelta(seconds=t)).isoformat(), "tca_offset_s": t,
+            "miss_km": round(float(res.fun), 3), "rel_speed_km_s": round(float(np.linalg.norm(np.subtract(v1, v2))), 3),
+            "r_a_tca_km": [round(float(c), 3) for c in _j2000(jt, r1)], "r_b_tca_km": [round(float(c), 3) for c in _j2000(jt, r2)],
+            "current_distance_km": round(float(d[0]), 2), "window_hours": hours}
+
+
+def inspect(monitor, norad_ids: list[int], hours: float = 24.0) -> dict:
+    t = time.perf_counter()
+    ids = [n for n in dict.fromkeys(norad_ids) if n in monitor.index][:4]
+    pairs = [p for i, a in enumerate(ids) for b in ids[i + 1:] if (p := pair_tca(monitor, a, b, hours))]
+    pairs.sort(key=lambda p: p["miss_km"])
+    return {"norad_ids": ids, "pairs": pairs, "computed_utc": datetime.now(timezone.utc).isoformat(),
+            "method": "pairwise SGP4 (30 s grid) + bounded Brent refinement over the next 24 h",
+            "disclaimer": DISCLAIMER, "seconds": round(time.perf_counter() - t, 3)}

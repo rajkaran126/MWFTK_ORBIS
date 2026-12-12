@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { CAMERA_MODES, FREE_TARGETS, FREE_ZOOM_PRESETS_KM, OrbitalScene, QUALITY, type CameraMode, type FreeTarget, type Overlays, type PerfSample } from "../../rendering/OrbitalScene";
+import { CAMERA_MODES, canonicalMode, OrbitalScene, QUALITY, type CameraMode, type Overlays, type PerfSample } from "../../rendering/OrbitalScene";
 import { useMission, useMissionCommand } from "../../providers/MissionProvider";
 import { formatSimTime, simUtc } from "../../utils/format";
 import { ErrorBoundary, webglAvailable } from "../../components/ErrorBoundary";
@@ -17,7 +17,7 @@ const stored = (k: string, d: string) => (typeof localStorage !== "undefined" &&
 export function SpaceSimulator() {
   const mission = useMission();
   const send = useMissionCommand();
-  const [mode, setMode] = useState<CameraMode>((stored("vyoma.cam", "global") as CameraMode));
+  const [mode, setMode] = useState<CameraMode>(canonicalMode(stored("vyoma.cam", "global")));
   const [q, setQ] = useState(stored("vyoma.quality", "high"));
   const [bench] = useState(() => {
     const u = new URLSearchParams(location.search), sec = Number(u.get("bench"));
@@ -28,9 +28,7 @@ export function SpaceSimulator() {
   const [sky, setSky] = useState<boolean | null>(null);
   const onSky = useCallback((ok: boolean) => setSky(ok), []);
   const [perf, setPerf] = useState<PerfSample | null>(null);
-  const [freeTarget, setFreeTarget] = useState<FreeTarget>("primary");
-  const [freeZoom, setFreeZoom] = useState<{ km: number; n: number } | undefined>(undefined);
-  const [cam, setCam] = useState<{ scale: number; shot: string | null }>({ scale: 1, shot: null });
+
   const perfRef = useRef<PerfSample>({ fps: 0, minFps: 0, p95FrameMs: 0, frames: 0 });
   const rootRef = useRef<HTMLDivElement>(null);
   const [gl] = useState(webglAvailable);
@@ -39,22 +37,20 @@ export function SpaceSimulator() {
   useEffect(() => localStorage.setItem("vyoma.quality", q), [q]);
   useEffect(() => {
     const id = setInterval(() => setPerf({ ...perfRef.current }), 1000);
-    const camId = setInterval(() => {
-      const c = (window as any).__vyomaCam;
-      if (c) setCam((p) => (p.shot === c.shot && Math.abs(p.scale - c.scale) / Math.max(1, p.scale) < 0.05 ? p : { scale: c.scale, shot: c.shot }));
-    }, 250);
     const key = (e: KeyboardEvent) => {
       const n = Number(e.key);
-      if (n >= 1 && n <= 9 && !(e.target instanceof HTMLInputElement)) setMode(CAMERA_MODES[n - 1].id);
+      if (n >= 1 && n <= CAMERA_MODES.length && !(e.target instanceof HTMLInputElement)) setMode(CAMERA_MODES[n - 1].id);
     };
+    const pick = (e: Event) => setMode(canonicalMode(String((e as CustomEvent).detail)));
     addEventListener("keydown", key);
-    return () => { clearInterval(id); clearInterval(camId); removeEventListener("keydown", key); };
+    addEventListener("vyoma:camera", pick);
+    return () => { clearInterval(id); removeEventListener("keydown", key); removeEventListener("vyoma:camera", pick); };
   }, []);
   // Follow operator camera requests from the ground station (local changes remain possible afterwards).
   const camReq = mission.session?.camera_request?.command_id;
   useEffect(() => {
     const m = mission.session?.camera_request?.mode;
-    if (camReq && m && CAMERA_MODES.some((c) => c.id === m)) setMode(m as CameraMode);
+    if (camReq && m) setMode(canonicalMode(m));
   }, [camReq]); // eslint-disable-line react-hooks/exhaustive-deps
   const onTex = useCallback((s: { day: boolean; night: boolean }) => setTex(s), []);
 
@@ -63,14 +59,14 @@ export function SpaceSimulator() {
   const sel = objects.find((o) => o.object_id === session?.selected_object) ?? objects[0];
   const selMeta = meta.find((m) => m.object_id === sel?.object_id);
   const conj = session?.conjunction;
-  const scale = Math.round(cam.scale);
+  const live = session?.operating_mode === "live_monitoring";
   const toggle = (k: keyof Overlays) => setOverlays((o) => ({ ...o, [k]: !o[k] }));
 
   return (
     <div className="simx" ref={rootRef}>
       {gl ? (
         <ErrorBoundary fallback={(e) => <div className="sim-fallback">3D rendering failed: {e.message}. Orbital state remains available on the Ground Station.</div>}>
-          <OrbitalScene mission={mission} mode={mode} quality={QUALITY[q]} overlays={overlays} perf={perfRef} onTextureStatus={onTex} onSkyStatus={onSky} freeTarget={freeTarget} freeZoom={freeZoom} />
+          <OrbitalScene mission={mission} mode={mode} quality={QUALITY[q]} overlays={overlays} perf={perfRef} onTextureStatus={onTex} onSkyStatus={onSky} />
         </ErrorBoundary>
       ) : (
         <div className="sim-fallback">WebGL is not available in this browser, so the 3D orbital view cannot render. The mission state below is still live.</div>
@@ -85,8 +81,10 @@ export function SpaceSimulator() {
           <span>Session <b>{session?.session_id ?? "—"}</b></span>
           <span>Gen {session?.generation ?? "—"}</span>
         </div>
-        <div className="hud-time mono">{clock ? formatSimTime(clock.sim_time) : "T+--:--:--"} · {clock?.running ? `${clock.time_scale}×` : "paused"}</div>
-        <div className="hud-sub mono">{session?.scenario && clock ? simUtc(session.scenario.epoch_utc, clock.sim_time) : ""} (simulated UTC)</div>
+        {live ? <LiveClock /> : (<>
+          <div className="hud-time mono">{clock ? formatSimTime(clock.sim_time) : "T+--:--:--"} · {clock?.running ? `${clock.time_scale}×` : "paused"}</div>
+          <div className="hud-sub mono">{session?.scenario && clock ? simUtc(session.scenario.epoch_utc, clock.sim_time) : ""} (simulated UTC)</div>
+        </>)}
         {session?.operating_mode === "live_monitoring"
           ? <div className="hud-tag live-tag">LIVE MONITORING — public data · SGP4 estimates from published elements · UTC</div>
           : <div className="hud-tag">SYNTHETIC SCENARIO — {session?.scenario?.name ?? "none"} · Research mode</div>}
@@ -98,24 +96,7 @@ export function SpaceSimulator() {
             {CAMERA_MODES.map((c, i) => <option key={c.id} value={c.id}>{i + 1}. {c.label}</option>)}
           </select>
         </label>
-        {mode === "free" && (
-          <label className="hud-field">Free camera target
-            <select value={freeTarget} onChange={(e) => setFreeTarget(e.target.value as FreeTarget)}>
-              {FREE_TARGETS.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-            </select>
-            <span className="hud-hint">Drag to orbit · right-drag to pan · wheel to zoom</span>
-          </label>
-        )}
-        {mode === "free" && (
-          <div className="hud-toggles" aria-label="Free camera distance">
-            {FREE_ZOOM_PRESETS_KM.map((km) => (
-              <button key={km} onClick={() => setFreeZoom((z) => ({ km, n: (z?.n ?? 0) + 1 }))}>
-                {km < 1 ? `${km * 1000} m` : `${km.toLocaleString()} km`}
-              </button>
-            ))}
-          </div>
-        )}
-        {mode === "cinematic" && cam.shot && <div className="hud-shot">● {cam.shot}</div>}
+        <span className="hud-hint">{MODE_HINT[mode] ?? ""}</span>
         <TwinHud />
         <label className="hud-field">Graphics
           <select value={q} onChange={(e) => setQ(e.target.value)}>
@@ -129,7 +110,6 @@ export function SpaceSimulator() {
             </button>
           ))}
         </div>
-        <button className="hud-btn" onClick={() => (document.fullscreenElement ? document.exitFullscreen() : rootRef.current?.requestFullscreen())}>Fullscreen</button>
         <div className="hud-perf mono">{perf && perf.frames ? `${perf.fps.toFixed(0)} FPS · min ${perf.minFps.toFixed(0)} · p95 ${perf.p95FrameMs.toFixed(1)} ms` : "measuring FPS…"}</div>
       </aside>
 
@@ -160,7 +140,7 @@ export function SpaceSimulator() {
         )}
         {overlays.uncertainty && <div className="hud-note">Uncertainty regions are not drawn. Scenarios A and B carry synthetic covariance used only for the collision-probability calculation; Scenario C has none. No schematic ellipsoid is shown to avoid implying more than the data supports.</div>}
         <div className="hud-note">
-          {scale <= 1 ? "Models at true physical size. Objects too far away to see are shown as fixed-size round markers (symbols, not to scale)." : `Spacecraft enlarged ×${scale.toLocaleString()} — not to scale.`}
+          Models at true physical size. Objects too far away to see are shown as fixed-size round markers (symbols, not to scale).
           {" "}Earth: {tex === null ? "loading…" : tex.day ? "textured" : "procedural (Earth textures not installed)"} ·
           attitude assumed velocity-aligned · two-body orbits from server ·
           Sky: {sky === null ? "loading…" : sky ? "NASA SVS Deep Star Maps 2020 (Gaia DR2), true J2000 star positions" : "procedural starfield (star map not installed)"} ·
@@ -171,7 +151,7 @@ export function SpaceSimulator() {
       )}
 
       <footer className="hud hud-br mono">
-        Clock is controlled from the Ground Station · keys 1–9 switch camera
+        Live UTC from the server · keys 1–5 switch camera
       </footer>
     </div>
   );
@@ -231,7 +211,7 @@ function LiveHud() {
       </div>
       <div className="small muted-hud">Each dot is one real object from the public CelesTrak catalogue at its SGP4-estimated position. Dots are symbols with a fixed on-screen size;
         the selected object is drawn as a model at true size when the camera is within 3 km. Dots behind the Earth are hidden.</div>
-      {!e ? <div className="small">Select a spacecraft on the ground station (Live Monitoring), then press 9 to follow it.</div> : (
+      {!e ? <div className="small">Click any dot to open it as its satellite (camera 2) · Shift-click 2–4 dots to inspect their conjunctions (camera 3).</div> : (
         <>
           <div><b>{e.name}</b> <span className="mono">NORAD {e.norad_id}</span> · {e.class}</div>
           {est && est.norad_id === e.norad_id ? (
@@ -248,3 +228,21 @@ const CLASS_NAMES: Record<string, string> = {
   stations: "Crewed stations & visitors", imaging: "Earth observation / weather", nav: "Navigation (GPS etc.)", telecom: "Communications",
   starlink: "Starlink", probes: "Science / other payloads", debris: "Rocket bodies & debris",
 };
+
+const MODE_HINT: Partial<Record<CameraMode, string>> = {
+  global: "Drag to rotate the Earth · wheel zooms toward the cursor · auto-rotates when idle · click a dot to open its satellite",
+  follow: "Drag to orbit the selected satellite · wheel to zoom · click another dot to switch",
+  conjunction: "Shift-click 2–4 dots to inspect their closest approaches · drag / wheel to inspect",
+  comparison: "Hypothetical what-if for the inspected pair (Ground Station → Live Monitoring) · never moves a real spacecraft",
+  cinematic: "Automatic shots of the selected satellite",
+};
+
+/** Live UTC clock (the server's live-monitoring sample time, advanced locally between 1 Hz samples). */
+function LiveClock() {
+  const m = useMission();
+  const [, tick] = useState(0);
+  useEffect(() => { const id = setInterval(() => tick((n) => n + 1), 500); return () => clearInterval(id); }, []);
+  if (!m.live) return <div className="hud-time mono">waiting for live state…</div>;
+  const t = new Date(m.live.payload.unix * 1000 + (performance.now() - m.live.receivedAt));
+  return <div className="hud-time mono">{t.toISOString().slice(0, 19).replace("T", " ")} UTC · live</div>;
+}

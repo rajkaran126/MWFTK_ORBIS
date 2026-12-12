@@ -133,6 +133,60 @@ async def _run_prediction(ws, hub, session, cmd, role) -> None:
     await publish(ws.app, res)
 
 
+async def _live_pair(ws, hub, session, cmd, role) -> None:
+    """Multi-satellite conjunction inspection (either laptop) and hypothetical what-if (operator), off the event loop."""
+    from app.live.proximity import inspect
+    from app.live.whatif import whatif
+    base = {"command_id": cmd.command_id, "type": cmd.type}
+    m = ws.app.state.live
+    if session.operating_mode != "live_monitoring" or not m.entries:
+        await hub.send(ws, session, "COMMAND_REJECTED", {**base, "reason": "live monitoring mode with a loaded catalogue is required"})
+        return
+    try:
+        if cmd.type == "LIVE_INSPECT":
+            if role not in ("ground_station", "simulator"):
+                raise ValueError("LIVE_INSPECT requires a simulator or ground-station client")
+            ids = [int(x) for x in (cmd.payload.get("norad_ids") or [])][:4]
+            if len(ids) == 1 or any(m.entry(i) is None for i in ids):
+                raise ValueError("choose 2-4 catalogued objects (or an empty list to clear)")
+        else:
+            if role != "ground_station":
+                raise ValueError("LIVE_WHATIF requires the ground-station operator role")
+            pair = (session.live_inspect or {}).get("pairs") or []
+            if not pair:
+                raise ValueError("inspect a pair of satellites first")
+            lead = float(cmd.payload.get("lead_s", 600.0))
+            if not 60 <= lead <= 6 * 3600:
+                raise ValueError("lead_s must be 60 s - 6 h")
+    except (TypeError, ValueError) as exc:
+        await hub.send(ws, session, "COMMAND_REJECTED", {**base, "reason": str(exc)})
+        return
+    await hub.send(ws, session, "COMMAND_ACK", {**base, "status": "computing"})
+    try:
+        if cmd.type == "LIVE_INSPECT":
+            session.live_inspect = await asyncio.to_thread(inspect, m, ids) if ids else None
+            session.live_whatif = None
+            payload, kind = {"inspect": session.live_inspect, "whatif": None}, "LIVE_INSPECT"
+            session.log("LIVE_INSPECT", f"Conjunction inspection of {ids}: " + ("; ".join(
+                f"{p['name_a']} / {p['name_b']} {p['miss_km']:.1f} km" for p in session.live_inspect["pairs"][:3]) if ids else "cleared"),
+                command_id=cmd.command_id)
+        else:
+            p0 = session.live_inspect["pairs"][0]
+            tgt = cmd.payload.get("target_km")
+            session.live_whatif = await asyncio.to_thread(whatif, m, p0["a"], p0["b"], lead, float(tgt) if tgt else None)
+            payload, kind = {"whatif": session.live_whatif}, "LIVE_WHATIF"
+            w = session.live_whatif
+            session.log("LIVE_WHATIF", f"Hypothetical what-if {w['id']} ({w['name_primary']} vs {w['name_secondary']}): |dv| {w['dv_m_s']:.3f} m/s, "
+                        f"twin miss {w['original']['miss_km']:.2f} -> {(w['revised'] or {}).get('miss_km', float('nan')):.2f} km; "
+                        f"{'representative' if w['representative'] else 'NOT representative of SGP4'}", command_id=cmd.command_id)
+    except (ValueError, ArithmeticError) as exc:
+        await hub.send(ws, session, "ERROR", {**base, "reason": str(exc)})
+        return
+    session.revision += 1
+    await hub.broadcast(session, kind, payload)
+    await flush_events(hub, session)
+
+
 async def _live_screen(ws, hub, session, cmd, role) -> None:
     """Preliminary 24 h close-approach screening of the live selection against the public catalogue (read-only)."""
     from app.live.proximity import upcoming
@@ -346,6 +400,9 @@ async def mission_ws(websocket: WebSocket, session_id: str, role: str = "observe
                 await hub.send(websocket, session, "COMMAND_REJECTED", {
                     "command_id": msg.get("command_id"), "type": msg.get("type"),
                     "reason": "invalid command: " + "; ".join(e["msg"] for e in exc.errors()[:3])})
+                continue
+            if cmd.type in ("LIVE_INSPECT", "LIVE_WHATIF"):
+                await _live_pair(websocket, hub, session, cmd, role)
                 continue
             if cmd.type == "LIVE_SCREEN":
                 await _live_screen(websocket, hub, session, cmd, role)
