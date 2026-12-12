@@ -7,27 +7,176 @@ Two browsers (space simulator + ground station) share **one** FastAPI server, **
 mission session and **one** simulation clock. All simulated scenarios are synthetic; no real spacecraft
 are commanded.
 
-## Quick start (host laptop)
+## Setting up VYOMA on your own laptop (for teammates)
+
+Follow these steps in order. They work on Windows (PowerShell); macOS and Linux commands are given where they differ.
+Some things are **not on GitHub** on purpose: secret keys, the training data and the trained models. These steps
+tell you how to get each one.
+
+### Step 1: Install the tools (once)
+
+| Tool | Version | Where to get it |
+|---|---|---|
+| Git | any recent | https://git-scm.com/downloads |
+| Python | **3.11** (3.11 or newer is required; the team uses 3.11.9) | https://www.python.org/downloads/ (tick "Add python.exe to PATH") |
+| Node.js | **20 or newer** (the team uses 26) | https://nodejs.org/ |
+
+Check them in a new terminal: `git --version`, `python --version`, `node --version`.
+
+### Step 2: Download the project
 
 ```powershell
-copy .env.example .env
-.\scripts\start-vyoma.ps1          # dev: API :8000 + UI :3000 (proxy)
-.\scripts\start-vyoma.ps1 -Prod    # single server on :3000 serving the built UI
+git clone https://github.com/rajkaran126/MWFTK_ORBIS.git
+cd MWFTK_ORBIS
 ```
 
-The second laptop just opens `http://<host-ip>:3000/ground-station`. On Windows allow inbound TCP 3000
-on the **Private** network profile:
-`New-NetFirewallRule -DisplayName "VYOMA 3000" -Direction Inbound -Protocol TCP -LocalPort 3000 -Profile Private -Action Allow`
-
-## Tests
+### Step 3: Install the Python and website packages
 
 ```powershell
-.\.venv\Scripts\python -m pytest
-cd frontend; npm test
+python -m venv .venv
+.\.venv\Scripts\python -m pip install -r backend\requirements.txt
+cd frontend; npm install; cd ..
 ```
 
-## Database (optional in Phase 00)
-`docker compose up -d db` (or local Supabase), set `DATABASE_URL`, then `python scripts/apply-migrations.py`.
+macOS / Linux: `python3 -m venv .venv`, then `.venv/bin/python -m pip install -r backend/requirements.txt`.
+(`scripts/start-vyoma.ps1` also does this automatically the first time if you skip it.)
+
+### Step 4: Create your settings file (`.env`)
+
+The real `.env` is never shared or put on GitHub, because it holds passwords and keys. Make your own copy:
+
+```powershell
+copy .env.example .env        # macOS / Linux: cp .env.example .env
+```
+
+Open `.env` in a text editor and fill it in using this table. Only the operator token is needed to start;
+everything else can stay empty and that feature simply switches off.
+
+| Setting | What to put | Needed for |
+|---|---|---|
+| `VYOMA_OPERATOR_TOKEN` | Any secret word you choose (replace `change-me`). You type it on the Ground Station when pairing. | Pairing the two screens (**required**) |
+| `VYOMA_GEMINI_API_KEY` | Free key from https://aistudio.google.com/apikey | LLUVIA chatbot (main) |
+| `VYOMA_GROQ_API_KEY` | Free key from https://console.groq.com/keys | LLUVIA backup 1 |
+| `VYOMA_OPENROUTER_API_KEY` | Free key from https://openrouter.ai/keys | LLUVIA backup 2 |
+| `SPACETRACK_IDENTITY`, `SPACETRACK_PASSWORD` | Your **own** free Space-Track.org login (e-mail and password; sign up at https://www.space-track.org/auth/createAccount). Do not share logins: Space-Track's rules forbid it. | Current Conjunctions page and the debris watch colours |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Either ask the team lead for the team project's URL and secret key (send privately, never in chat groups or GitHub), or create your own free project at https://supabase.com (see Step 8). | Saving the mission log between restarts |
+| `DATABASE_URL` | Leave empty (only used for a plain PostgreSQL database when Supabase is not set). | — |
+| All other settings | Keep the values from `.env.example`. | — |
+
+You need at least one of the three LLUVIA keys for the chatbot to work; with none, the chatbot shows "unavailable".
+Never put real keys in `.env.example`, in code, or in a commit.
+
+### Step 5: Get the training data (not on GitHub, about 225 MB)
+
+1. **ESA Kelvins collision-avoidance dataset.** Open https://kelvins.esa.int/collision-avoidance-challenge/data/,
+   download `train_data.zip`, unzip it and put `train_data.csv` in `data/raw/kelvins/`
+   (so the file is `data/raw/kelvins/train_data.csv`). Details and checksums: `data/metadata/kelvins_cac_train.md`.
+2. **Space-weather record** (used to put the events in time order):
+   ```powershell
+   .\.venv\Scripts\python scripts\fetch-space-weather.py
+   ```
+   This writes `data/raw/space_weather/SW-All.csv`.
+
+### Step 6: Train the AI models (not on GitHub)
+
+```powershell
+.\.venv\Scripts\python scripts\train-models.py          # all horizons: 6, 5, 4, 3 and 2 days
+.\.venv\Scripts\python scripts\phase09-analysis.py      # decision policy, confidence labels, drift checks
+```
+
+Run them in this order; the second one needs the models from the first. They write `intelligence/trained_models/`
+and `data/processed/`. The analysis step alone takes a few minutes. Without these steps the website still runs, but
+the AI Risk Prediction, Decision Center and Risk Analytics pages show that the models are not available.
+
+Shortcut: instead of training, you can copy the folders `intelligence/trained_models/` and `data/processed/` from a
+teammate's laptop (USB or a private team drive) into the same places. Do not upload them to GitHub.
+
+### Step 7 (optional): Earth, Moon and star pictures for the 3D view
+
+The Earth and Moon pictures are already in the repository. The star background is optional; without it a generated
+starfield is shown. To install it:
+
+```powershell
+node --use-system-ca scripts\fetch-assets.mjs                  # downloads the NASA pictures (star map is about 36 MB)
+.\.venv\Scripts\python -m pip install OpenEXR pillow
+.\.venv\Scripts\python scripts\convert-starmap.py              # turns the star map into a light JPEG
+```
+
+### Step 8 (optional): Your own Supabase database
+
+Skip this if you use the team project's URL and key. To make your own: create a free project at
+https://supabase.com, then in its **SQL editor** run these two files from `supabase/migrations/`, in this order:
+
+1. `20261210000000_initial_schema.sql`
+2. `20261212000000_lock_down_tables.sql`
+
+Then put the project URL and its **secret** key (Project Settings → API keys) in `.env` as `SUPABASE_URL` and
+`SUPABASE_SERVICE_ROLE_KEY`. System Settings shows `database ok` when it works.
+
+### Step 9: Start VYOMA
+
+```powershell
+.\scripts\start-vyoma.ps1          # development: API on :8000 + website on :3000
+.\scripts\start-vyoma.ps1 -Prod    # demo: one server on :3000 serving the built website (recommended for two laptops)
+```
+
+macOS / Linux: `./scripts/start-vyoma.sh` (add `--prod` for the demo mode). The script first runs a preflight check
+and stops with clear `FAIL` lines if something is missing (wrong Python or Node version, missing packages, and so on).
+
+To start the two parts by hand instead (two terminals):
+
+```powershell
+.\.venv\Scripts\python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
+cd frontend; npm run dev
+```
+
+Then open **http://localhost:3000**:
+
+* `http://localhost:3000/simulator`: the 3D Simulator (Laptop 01)
+* `http://localhost:3000/ground-station`: the Ground Station (Laptop 02)
+
+### Step 10: Pair the two screens
+
+1. On the Ground Station, type your `VYOMA_OPERATOR_TOKEN` and press **Claim**.
+2. Go to **System Settings → Mission Link → Pair simulator** to get a six-digit code.
+3. On the Simulator, type the code and press **Pair**.
+
+Pairing is remembered after restarts. Keep one tab per screen. For the full guide to every page, see
+[docs/USER_GUIDE.md](docs/USER_GUIDE.md), or ask the LLUVIA chatbot on the Ground Station.
+
+### Using two laptops
+
+Run VYOMA on one laptop (the host, ideally with `-Prod`). The script prints the host's address, for example
+`http://192.168.1.20:3000`. Both laptops must be on the same Wi-Fi. On the second laptop open
+`http://<host-ip>:3000/ground-station` (or `/simulator`). On a Windows host, set the Wi-Fi network to **Private**
+and allow port 3000 once, in an administrator PowerShell:
+
+```powershell
+New-NetFirewallRule -DisplayName "VYOMA 3000" -Direction Inbound -Protocol TCP -LocalPort 3000 -Profile Private -Action Allow
+```
+
+### Check that everything works
+
+```powershell
+.\.venv\Scripts\python -m pytest       # backend tests
+cd frontend; npm test; cd ..           # website tests
+.\.venv\Scripts\python scripts\preflight.py
+```
+
+Tests that need the training data or trained models are skipped (not failed) until Steps 5 and 6 are done.
+
+### Common problems
+
+| Problem | Fix |
+|---|---|
+| `python` or `node` is not recognised | Reinstall it with "Add to PATH" ticked, then open a new terminal. |
+| `start-vyoma.ps1 cannot be loaded because running scripts is disabled` | Run once: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` |
+| Port 8000 or 3000 is already in use | Close the other VYOMA window, or restart the laptop. |
+| Every page shows dashes / "Waiting for the mission server" | The API is not running, or this screen is not paired (Step 10). |
+| LLUVIA says "unavailable" | Add at least one LLUVIA key to `.env` and restart the API. |
+| Current Conjunctions is empty | Add your Space-Track login to `.env` and restart the API. |
+| AI pages say the models are not available | Do Steps 5 and 6, or copy the trained models from a teammate. |
+| `fetch-assets.mjs` fails with a certificate error | Keep the `--use-system-ca` flag as shown. |
 
 ## Layout
 `frontend/` React+TS+Vite · `backend/` FastAPI · `intelligence/` ML pipeline · `supabase/migrations/` schema ·
