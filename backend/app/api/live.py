@@ -55,7 +55,7 @@ async def agent_chat(body: dict, request: Request, x_device_token: str | None = 
     from app.websocket.mission import flush_events
     link = request.app.state.link
     if link.required:
-        dev = link.devices.get(x_device_token or "")
+        dev = link.device(x_device_token)
         if dev is None or dev.role != "ground_station":
             raise HTTPException(403, "LLUVIA is available to the paired Ground Station only")
     msgs = body.get("messages")

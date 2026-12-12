@@ -53,3 +53,34 @@ def test_lluvia_tool_reads_cached_conjunctions(monkeypatch):
     assert T.run_tool("get_current_conjunctions", {"query": "nothing-like-this"}, None, None)[0]["result"]["count"] == 0
     with pytest.raises(T.ToolError):
         T.run_tool("get_current_conjunctions", {"limit": 99}, None, None)
+
+
+def test_watch_roles_marks_upcoming_debris_and_targets():
+    now = datetime(2026, 12, 15, tzinfo=timezone.utc)
+    r = D.analyse([_ev(SAT, DEB, [2e-4, 3e-3]), _ev(SAT, DEB2, [5e-4, 4e-4]),
+                   _ev(RB, DEB2, [5e-5], tca="2026-12-01T00:00:00")], now)  # last one is past: ignored
+    roles = D.watch_roles(r)
+    assert set(roles) == {1, 2, 3}
+    assert roles[1]["role"] == "threatened" and roles[1]["tier"] == "HIGH" and roles[1]["partner"] == "FENGYUN 1C DEB"  # worst wins
+    assert roles[2] == {"role": "debris", "tier": "HIGH", "partner": "NOAA 13", "tca": "2026-12-20T00:00:00", "pc": 3e-3, "sources": ["FENGYUN 1C"]}
+
+
+def test_live_monitor_adds_watch_objects(tmp_path):
+    import asyncio
+    import json
+
+    from app.live.celestrak import CelesTrak
+    from app.live.monitor import LiveMonitor
+
+    omm = {"OBJECT_NAME": "FENGYUN 1C DEB", "OBJECT_ID": "1999-025ABC", "EPOCH": "2026-12-11T12:00:00.000000", "MEAN_MOTION": "14.1",
+           "ECCENTRICITY": "0.004", "INCLINATION": "98.6", "RA_OF_ASC_NODE": "10", "ARG_OF_PERICENTER": "20", "MEAN_ANOMALY": "30",
+           "EPHEMERIS_TYPE": "0", "CLASSIFICATION_TYPE": "U", "NORAD_CAT_ID": 2, "ELEMENT_SET_NO": "999", "REV_AT_EPOCH": "1000",
+           "BSTAR": "0.0001", "MEAN_MOTION_DOT": "0", "MEAN_MOTION_DDOT": "0"}
+
+    async def watch():
+        return json.loads(json.dumps([omm])), {2: {"role": "debris", "tier": "ELEVATED", "partner": "NOAA 13", "tca": "x", "pc": 2e-4, "sources": []}}
+    m = LiveMonitor(CelesTrak(tmp_path), [], False, watch=watch)
+    asyncio.run(m.refresh())
+    e = m.entry(2)
+    assert e["class"] == "debris" and e["debris_watch"]["partner"] == "NOAA 13" and "debris-watch" in e["groups"]
+    assert m.meta()["debris_watch"]["objects"] == 1

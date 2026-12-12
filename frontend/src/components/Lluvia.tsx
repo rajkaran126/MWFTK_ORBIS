@@ -48,7 +48,8 @@ export function LluviaPanel() {
   useEffect(() => {
     if (open && !status) fetch("/api/agent/status").then((r) => r.json()).then(setStatus).catch(() => setStatus(null));
   }, [open, status]);
-  useEffect(() => end.current?.scrollIntoView?.({ block: "end" }), [msgs, busy]);
+  // braces: newer Chrome returns a Promise from scrollIntoView, and a returned value is taken as the clean-up function
+  useEffect(() => { end.current?.scrollIntoView?.({ block: "end" }); }, [msgs, busy]);
 
   const ask = async (q: string) => {
     const text = q.trim();

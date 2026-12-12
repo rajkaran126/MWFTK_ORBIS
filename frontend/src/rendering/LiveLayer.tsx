@@ -12,6 +12,8 @@ import { markerMaterial } from "./markers";
 import { ClickSelect, GroundTrack, InspectLayer, LocalArc, OrbitRing, ProximityLines } from "./LiveExtras";
 import type { MissionState, Vec3 } from "../types/mission";
 
+/** Debris-watch highlight by Space-Track tier (objects in an upcoming debris conjunction). */
+export const WATCH_COLORS: Record<string, string> = { HIGH: "#ff2d55", ELEVATED: "#ff9f0a", MONITOR: "#ffd60a" };
 export const LIVE_KEY = "LIVE"; // key of the selected live object in the scene's per-frame state map
 
 /** One timestamp per frame: every useFrame of a frame runs in one task, so the value is reset by a microtask after it.
@@ -72,12 +74,12 @@ export function LiveLayer({ mission, root, scaleRef }: {
   const flagged = useMemo(() => new Set((ms.session?.live?.screening?.events ?? []).map((e) => e.norad_id)), [ms.session?.live?.screening]);
   const inspected = useMemo(() => new Set(ms.session?.live?.inspect?.norad_ids ?? []), [ms.session?.live?.inspect]);
   const index = useMemo(() => new Map(entries.map((e, i) => [e.norad_id, i])), [entries]);
-  const baseSize = useMemo(() => entries.map((e, i) => (i === selIdx ? SELECTED_PX : inspected.has(e.norad_id) ? 11 : flagged.has(e.norad_id) ? 10 : e.freshness === "stale" ? 4 : DOT_PX)), [entries, selIdx, flagged, inspected]);
+  const baseSize = useMemo(() => entries.map((e, i) => (i === selIdx ? SELECTED_PX : inspected.has(e.norad_id) ? 11 : flagged.has(e.norad_id) ? 10 : e.debris_watch ? 9 : e.freshness === "stale" ? 4 : DOT_PX)), [entries, selIdx, flagged, inspected]);
   useEffect(() => {
     const col = points.geometry.getAttribute("color") as THREE.BufferAttribute;
     const c = new THREE.Color();
     entries.forEach((e, i) => {
-      c.set(i === selIdx ? "#ffffff" : inspected.has(e.norad_id) ? "#ff4fd8" : flagged.has(e.norad_id) ? "#ff3b30" : colors[e.class] ?? "#9aa3b8");
+      c.set(i === selIdx ? "#ffffff" : inspected.has(e.norad_id) ? "#ff4fd8" : flagged.has(e.norad_id) ? "#ff3b30" : e.debris_watch ? WATCH_COLORS[e.debris_watch.tier] : colors[e.class] ?? "#9aa3b8");
       if (e.freshness === "stale" && i !== selIdx) c.multiplyScalar(0.45);
       col.setXYZ(i, c.r, c.g, c.b);
     });

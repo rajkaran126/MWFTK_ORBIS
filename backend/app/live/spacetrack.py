@@ -70,6 +70,38 @@ async def fetch_cdm_public(path: Path = CACHE) -> dict:
     return {**out, "stale": False, "age_s": 0.0}
 
 
+GP_CACHE = REPO_ROOT / "data" / "raw" / "spacetrack" / "gp_debris_watch.json"
+
+
+async def fetch_gp(norad_ids: list[int], path: Path = GP_CACHE) -> list[dict]:
+    """Current published element sets (class gp, OMM JSON) for the given objects, one query, cached for MIN_INTERVAL.
+    NORAD_CAT_ID is returned as an int so the records parse exactly like CelesTrak OMM JSON."""
+    ids = sorted({int(i) for i in norad_ids})[:500]
+    cached = _read_cache(path)
+    if cached and cached.get("ids") == ids and time.time() - cached["fetched_utc_epoch"] < MIN_INTERVAL:
+        return cached["rows"]
+    st = get_settings()
+    if not ids or not st.spacetrack_configured:
+        return cached["rows"] if cached else []
+    q = f"/basicspacedata/query/class/gp/NORAD_CAT_ID/{','.join(map(str, ids))}/format/json"
+    try:
+        async with httpx.AsyncClient(base_url=BASE, timeout=60, headers={"User-Agent": "vyoma-research-client"}) as c:
+            r = await c.post("/ajaxauth/login", data={"identity": st.spacetrack_identity, "password": st.spacetrack_password})
+            if r.status_code != 200 or "Failed" in r.text:
+                raise SpaceTrackError("Space-Track login failed (check the credentials in .env)")
+            r = await c.get(q)
+            r.raise_for_status()
+            rows = r.json()
+            await c.get("/ajaxauth/logout")
+    except (httpx.HTTPError, ValueError, SpaceTrackError) as exc:
+        log.warning("Space-Track gp fetch failed (%s)", type(exc).__name__)
+        return cached["rows"] if cached else []
+    rows = [{**x, "NORAD_CAT_ID": int(x["NORAD_CAT_ID"])} for x in rows if isinstance(x, dict) and str(x.get("NORAD_CAT_ID", "")).isdigit()]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"fetched_utc_epoch": time.time(), "ids": ids, "rows": rows}), encoding="utf-8")
+    return rows
+
+
 def _num(v):
     try:
         return float(v)

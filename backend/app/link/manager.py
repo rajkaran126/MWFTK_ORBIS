@@ -13,7 +13,9 @@ Nothing here is persisted: restarting the server requires pairing again (deliber
 """
 from __future__ import annotations
 
+import hashlib
 import hmac
+import json
 import secrets
 import time
 import uuid
@@ -48,12 +50,24 @@ class Peer:
     acked_revision: int = -1
 
 
+def _key(token: str | None) -> str:
+    """Devices are stored by a SHA-256 fingerprint of their token; the token itself is never kept on disk."""
+    return hashlib.sha256((token or "").encode()).hexdigest()
+
+
 class MissionLink:
-    def __init__(self, operator_token: str, required: bool = True) -> None:
+    def __init__(self, operator_token: str, required: bool = True, store=None) -> None:
         self._operator_token = operator_token
         self.required = required
-        self.devices: dict[str, Device] = {}
-        self.holder: dict[str, str] = {}  # role -> device token
+        self._store = store  # optional Path: pairings survive server restarts (no re-pairing after a restart)
+        self.devices: dict[str, Device] = {}  # fingerprint -> device (Device.token holds the fingerprint)
+        self.holder: dict[str, str] = {}  # role -> device fingerprint
+        if store is not None and store.exists():
+            try:
+                for d in json.loads(store.read_text(encoding="utf-8")):
+                    self.devices[d["token"]] = Device(d["token"], d["role"], d["paired_at"])
+            except (ValueError, KeyError, TypeError):
+                self.devices = {}  # unreadable file: pair again
         self._code: tuple[str, float] | None = None  # (code, expires monotonic)
         self._bad_attempts = 0
         self.peers: dict[str, Peer] = {}  # client_id -> peer
@@ -65,7 +79,7 @@ class MissionLink:
         return self._issue("ground_station")
 
     def new_code(self, device_token: str) -> dict:
-        dev = self.devices.get(device_token)
+        dev = self.device(device_token)
         if dev is None or dev.role != "ground_station":
             raise LinkError("only the paired Ground Station can issue a pairing code", 4403)
         code = f"{secrets.randbelow(1_000_000):06d}"
@@ -92,14 +106,24 @@ class MissionLink:
                 del self.devices[tok]
         self.holder.pop(role, None)
         dev = Device(str(uuid.uuid4()), role, time.time())
-        self.devices[dev.token] = dev
-        return dev
+        self.devices[_key(dev.token)] = Device(_key(dev.token), role, dev.paired_at)
+        self._save()
+        return dev  # the real token goes to the device once; only its fingerprint is kept
+
+    def device(self, token: str | None) -> Device | None:
+        return self.devices.get(_key(token))
+
+    def _save(self) -> None:
+        if self._store is not None:
+            self._store.parent.mkdir(parents=True, exist_ok=True)
+            self._store.write_text(json.dumps([d.__dict__ for d in self.devices.values()]), encoding="utf-8")
 
     def unpair(self, role: str) -> None:
         for tok, d in list(self.devices.items()):
             if d.role == role:
                 del self.devices[tok]
         self.holder.pop(role, None)
+        self._save()
 
     # ------------------------------------------------------------------ connections
     def admit(self, client_id: str, role: str, device_token: str | None) -> str | None:
@@ -107,7 +131,7 @@ class MissionLink:
         if role not in LINK_ROLES or not self.required:
             self.peers[client_id] = Peer(client_id, role, device_token if role in LINK_ROLES else None)
             return None
-        dev = self.devices.get(device_token or "")
+        dev = self.device(device_token)
         if dev is None or dev.role != role:
             raise LinkError(f"{role.replace('_', ' ')} is not paired", 4401)
         replaced = next((p.client_id for p in self.peers.values() if p.role == role), None)

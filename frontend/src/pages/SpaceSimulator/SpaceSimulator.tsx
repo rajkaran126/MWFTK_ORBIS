@@ -1,3 +1,4 @@
+import { WATCH_COLORS } from "../../rendering/LiveLayer";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { LinkBadge, PairingGate } from "../../components/MissionLink";
@@ -33,7 +34,7 @@ export function SpaceSimulator() {
   const rootRef = useRef<HTMLDivElement>(null);
   const [gl] = useState(webglAvailable);
 
-  useEffect(() => localStorage.setItem("vyoma.cam", mode), [mode]);
+  useEffect(() => { localStorage.setItem("vyoma.cam", mode); }, [mode]);
   useEffect(() => {
     const id = setInterval(() => setPerf({ ...perfRef.current }), 1000);
     const key = (e: KeyboardEvent) => {
@@ -146,7 +147,6 @@ export function SpaceSimulator() {
           Sky: {sky === null ? "loading…" : sky ? "NASA SVS Deep Star Maps 2020 (Gaia DR2), true J2000 star positions" : "procedural starfield (star map not installed)"} ·
           Moon: low-precision ephemeris, true size and phase
         </div>
-        {(mode === "comparison" || mode === "execution") && <div className="hud-note">Candidate and executed manoeuvre trajectories arrive in Phase 06.</div>}
       </section>
       )}
 
@@ -188,6 +188,7 @@ function LiveHud() {
       <div className="live-legend" aria-label="Marker legend">
         {Object.entries(live?.classes ?? {}).map(([k, n]) => (
           <span key={k}><i style={{ background: live?.class_colors?.[k] ?? "#999" }} />{CLASS_NAMES[k] ?? k} {n}</span>))}
+        {live?.debris_watch?.objects ? <span><i style={{ background: WATCH_COLORS.ELEVATED }} />Debris watch {live.debris_watch.objects}</span> : null}
       </div>
       <div className="small muted-hud">Each dot is one real object from the public CelesTrak catalogue at its SGP4-estimated position. Dots are symbols with a fixed on-screen size;
         the selected object is drawn as its model. Dots behind the Earth are hidden and cannot be picked.</div>
@@ -195,6 +196,9 @@ function LiveHud() {
         <>
           <TrackBar name={e.name} />
           <div><b>{e.name}</b> <span className="mono">NORAD {e.norad_id}</span> · {e.class}</div>
+          {e.debris_watch && <div className="small"><b style={{ color: WATCH_COLORS[e.debris_watch.tier] }}>DEBRIS WATCH {e.debris_watch.tier}</b>{" "}
+            {e.debris_watch.role === "debris" ? "debris fragment" : "threatened"} · with {e.debris_watch.partner} · TCA {e.debris_watch.tca.slice(0, 16).replace("T", " ")} UTC
+            {e.debris_watch.pc != null ? ` · Pc ${e.debris_watch.pc.toExponential(1)} (Space-Track)` : ""}</div>}
           {est && est.norad_id === e.norad_id ? (
             <div className="mono small">alt {est.altitude_km.toFixed(1)} km · {est.speed_km_s.toFixed(3)} km/s · lat {est.latitude_deg.toFixed(2)}° lon {est.longitude_deg.toFixed(2)}°</div>
           ) : <div className="small">estimate pending…</div>}

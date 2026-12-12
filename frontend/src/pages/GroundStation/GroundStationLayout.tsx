@@ -1,5 +1,6 @@
+import { Guard } from "../../components/ErrorBoundary";
 import { useEffect, useState } from "react";
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useMission } from "../../providers/MissionProvider";
 import { useReadiness } from "../../hooks/useReadiness";
 import "../../ground-station/gs.css";
@@ -62,9 +63,10 @@ function useAgentNavigation() {
 }
 
 export function GroundStationLayout() {
+  const path = useLocation().pathname;
   useAgentNavigation();
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem("vyoma.gsNav") === "collapsed");
-  useEffect(() => localStorage.setItem("vyoma.gsNav", collapsed ? "collapsed" : "open"), [collapsed]);
+  useEffect(() => { localStorage.setItem("vyoma.gsNav", collapsed ? "collapsed" : "open"); }, [collapsed]);
   return (
     <div className={`gs${collapsed ? " is-collapsed" : ""}`}>
       <aside className="gs-nav">
@@ -85,9 +87,9 @@ export function GroundStationLayout() {
       </aside>
       <div className="gs-body">
         <PairingGate role="ground_station" />
-        <LluviaPanel />
+        <Guard name="LLUVIA assistant"><LluviaPanel /></Guard>
         <TopBar />
-        <main className="gs-main"><Outlet /></main>
+        <main className="gs-main"><Guard name="This page" resetKey={path}><Outlet /></Guard></main>
       </div>
     </div>
   );

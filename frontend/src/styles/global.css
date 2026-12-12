@@ -54,3 +54,5 @@ a { color: inherit; }
 .small { font-size: 11.5px; margin: 10px 0 0; }
 .events { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
 .events li { display: grid; grid-template-columns: 90px 100px 170px 1fr; gap: 10px; }
+.events li.restored { opacity: 0.65; }
+.guard { margin: 12px; border-left: 4px solid #ff9f0a; }

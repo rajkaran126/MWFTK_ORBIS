@@ -36,18 +36,19 @@ async def lifespan(app: FastAPI):
         op_token = secrets.token_urlsafe(9)  # never accept the placeholder: a one-time token for this run
         settings.vyoma_operator_token = op_token  # one token for every check (link, agent actions, manoeuvre approval)
         print(f"\n  VYOMA Mission Link: operator token for this run = {op_token}\n  (set VYOMA_OPERATOR_TOKEN in .env to fix it)\n", flush=True)
-    app.state.link = MissionLink(op_token, settings.vyoma_link_required)
+    app.state.link = MissionLink(op_token, settings.vyoma_link_required, store=REPO_ROOT / "data" / "cache" / "link" / "paired_devices.json")
     from app.agent.lluvia import Lluvia
     app.state.lluvia = Lluvia(settings.vyoma_gemini_api_key, settings.vyoma_gemini_model,
                               groq_key=settings.vyoma_groq_api_key, groq_model=settings.vyoma_groq_model,
                               openrouter_key=settings.vyoma_openrouter_api_key, openrouter_model=settings.vyoma_openrouter_model)
     app.state.predictions = get_service()  # loads trained models in a background thread
-    from app.core.config import REPO_ROOT
     from app.live.celestrak import CelesTrak
+    from app.live.debris import watch_objects
     from app.live.monitor import LiveMonitor
     app.state.live = LiveMonitor(CelesTrak(REPO_ROOT / "data" / "cache" / "celestrak"),
                                  [g.strip() for g in settings.vyoma_live_groups.split(",") if g.strip()],
-                                 settings.vyoma_iss_telemetry_enabled)
+                                 settings.vyoma_iss_telemetry_enabled,
+                                 watch=watch_objects if settings.spacetrack_configured else None)
     live_load = asyncio.create_task(app.state.live.refresh() if settings.vyoma_live_autoload else asyncio.sleep(0))
     for s in app.state.sessions.all():
         s.models_ready = lambda: app.state.predictions.status == "ok"

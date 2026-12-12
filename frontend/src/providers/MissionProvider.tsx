@@ -83,9 +83,18 @@ export function MissionProvider({ children }: { children: ReactNode }) {
       ws.onopen = () => {
         attempt.current = 0;
         setState((s) => ({ ...s, connection: "open" }));
-        hb = setInterval(() => ws.readyState === 1 && ws.send(JSON.stringify({ type: "HEARTBEAT", client_ts: performance.now() })), HEARTBEAT_MS);
+        hb = setInterval(beat, HEARTBEAT_MS);
+      };
+      let lastBeat = performance.now();
+      const beat = () => {
+        if (ws.readyState !== 1) return;
+        lastBeat = performance.now();
+        ws.send(JSON.stringify({ type: "HEARTBEAT", client_ts: lastBeat }));
       };
       ws.onmessage = (e) => {
+        // Chrome delays timers in hidden tabs (a second tab in the same window), which starved the interval heartbeat
+        // and dropped the link every ~20 s; incoming messages are still handled promptly, so answer them when overdue.
+        if (performance.now() - lastBeat > HEARTBEAT_MS) beat();
         const msg = JSON.parse(e.data) as ServerEvent;
         if (msg.type === "LINK_REFUSED") {
           setState((s) => ({ ...s, linkRefused: msg.payload as { reason: string; code: number } }));
@@ -183,6 +192,12 @@ export function MissionProvider({ children }: { children: ReactNode }) {
         clearInterval(hb);
         failPending("connection lost");
         if (disposed) return;
+        if (ev.code === 4000) {
+          // a newer connection of this role from this browser (another tab or window) took over: stop here instead of
+          // reconnecting, or the two tabs would keep replacing each other
+          setState((s) => ({ ...s, connection: "closed", stale: true, linkRefused: { reason: "This role is now open in another tab or window on this computer", code: 4000 } }));
+          return;
+        }
         // not paired / refused: retry slowly (pairing reloads the page); otherwise exponential backoff
         const refused = ev.code === 4401 || ev.code === 4403 || ev.code === 4409;
         const delay = refused ? 5000 : Math.min(10000, 500 * 2 ** attempt.current++);
@@ -190,7 +205,8 @@ export function MissionProvider({ children }: { children: ReactNode }) {
         retry = setTimeout(connect, delay);
       };
     };
-    connect();
+    // first connect on the next tick: React's development double-mount then never opens a throw-away connection
+    retry = setTimeout(connect, 0);
 
     // Stale-state watchdog: genuine indicator, also disables consequential controls.
     const watchdog = setInterval(() => {

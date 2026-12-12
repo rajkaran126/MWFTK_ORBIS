@@ -43,6 +43,27 @@ def _tca(t: str) -> datetime | None:
         return None
 
 
+def watch_roles(report: dict) -> dict[int, dict]:
+    """{norad_id: role} for every object in an UPCOMING debris conjunction; the worst (highest-Pc) conjunction wins."""
+    out: dict[int, dict] = {}
+    for c in report["conjunctions"]:
+        if not c["upcoming"]:
+            continue
+        for o, role, other in [(d, "debris", c["threatened"]) for d in c["debris"]] + [(c["threatened"], "threatened", c["debris"][0])]:
+            nid = int(o["norad_id"])
+            if nid not in out or (c["latest_pc"] or 0) > (out[nid]["pc"] or 0):
+                out[nid] = {"role": role, "tier": c["tier"], "partner": other["name"], "tca": c["tca"], "pc": c["latest_pc"],
+                            "sources": c["sources"]}
+    return out
+
+
+async def watch_objects() -> tuple[list[dict], dict[int, dict]]:
+    """For the 3D views: roles from the (hourly-cached) public CDMs and current elements for those objects."""
+    from app.live.spacetrack import fetch_cdm_public, fetch_gp, group_events
+    roles = watch_roles(analyse(group_events((await fetch_cdm_public())["rows"])))
+    return await fetch_gp(list(roles)), roles
+
+
 def analyse(events: list[dict], now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     rows, sources, targets = [], defaultdict(lambda: {"events": 0, "upcoming": 0, "max_pc": 0.0, "fragments": set()}), defaultdict(list)

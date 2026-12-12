@@ -61,17 +61,19 @@ export function PairingGate({ role }: { role: ClientRole }) {
   }, [m.linkRefused]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!m.linkRefused) return null;
   const held = m.linkRefused.code === 4409;
+  const moved = m.linkRefused.code === 4000; // taken over by another tab of the same role
   return (
     <div className="link-gate" role="dialog" aria-label="Mission Link pairing">
       <div className="link-card">
         <h2>Mission Link · {isSim ? "Simulator (Laptop 01)" : "Ground Station (Laptop 02)"}</h2>
-        {held ? <p>{m.linkRefused.reason}. Close it on the other device, or unpair it from the Ground Station, then retry.</p> : isSim ? (
+        {moved ? <p>{m.linkRefused.reason}, so this tab stopped. Keep one tab per role; to use this tab instead, take the role back (the other tab then stops).</p>
+          : held ? <p>{m.linkRefused.reason}. Close it on the other device, or unpair it from the Ground Station, then retry.</p> : isSim ? (
           <p>Enter the six-digit code shown on the Ground Station (Mission Link → Pair simulator).</p>
         ) : (
           <p>Enter the operator token to claim the Ground Station role. It is set as <code>VYOMA_OPERATOR_TOKEN</code> on the server,
             or printed in the server console for this run.</p>
         )}
-        {!held && (
+        {!held && !moved && (
           <form onSubmit={(e) => { e.preventDefault(); void submit(value); }}>
             <input autoFocus inputMode={isSim ? "numeric" : "text"} maxLength={isSim ? 6 : 128} placeholder={isSim ? "123456" : "operator token"}
               type={isSim ? "text" : "password"} value={value} onChange={(e) => setValue(isSim ? e.target.value.replace(/\D/g, "") : e.target.value)} />
@@ -79,6 +81,7 @@ export function PairingGate({ role }: { role: ClientRole }) {
           </form>
         )}
         {held && <button className="btn" onClick={() => location.reload()}>Retry</button>}
+        {moved && <button className="btn primary" onClick={() => location.reload()}>Use this tab</button>}
         {err && <p className="error small">{err}</p>}
         <p className="muted small">Roles are exclusive: one Simulator and one Ground Station. Heartbeat every 2 s; a laptop silent for 6 s is
           treated as disconnected and recovers from a fresh snapshot when it returns.</p>

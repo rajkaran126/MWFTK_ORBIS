@@ -325,6 +325,11 @@ FENGYUN 1C) and sources are ranked; the published Pc trend gives a display tier 
 rising >= 10x; ELEVATED: Pc >= 1e-4; MONITOR otherwise). The tiers are VYOMA's display rule, not an operational
 standard. LLUVIA can query it with the read-only tool `get_current_conjunctions` (cached data, no network call).
 
+**In the 3D views.** The objects in upcoming debris conjunctions (fragments and the objects they threaten) are added
+to the live catalogue from Space-Track's current element sets (class `gp`, one query cached for an hour) and drawn in
+the tier colour (orange ELEVATED, red HIGH) on the simulator globe and the ground-station view. Selecting one shows
+its partner, TCA, Space-Track Pc and breakup source.
+
 ### 6.12 Saving the mission log (Supabase)
 
 The server saves every log entry (predictions, decisions, pairing, LLUVIA, manoeuvres) to Supabase table
@@ -346,6 +351,9 @@ LLUVIA also answers any question about using the website. Its tool `get_website_
 [docs/USER_GUIDE.md](docs/USER_GUIDE.md), a plain-language guide to every page and feature of both screens. A fixed rule
 tells LLUVIA to answer in simple steps and to name buttons exactly as they appear on screen. When a screen changes,
 update the guide too.
+
+Mission Link pairings are stored in `data/cache/link/paired_devices.json` (git-ignored) as SHA-256 fingerprints, never
+the tokens themselves, so a server restart no longer requires pairing again.
 
 ## 7. Machine-learning protocol (why the numbers are trustworthy)
 

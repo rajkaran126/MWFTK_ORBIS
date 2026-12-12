@@ -71,7 +71,7 @@ async def pair(body: Pair, request: Request):
 @router.post("/unpair")
 async def unpair(body: Unpair, request: Request):
     link = request.app.state.link
-    dev = link.devices.get(body.device_token)
+    dev = link.device(body.device_token)
     if dev is None or dev.role != "ground_station" or body.role not in ("simulator", "ground_station"):
         raise HTTPException(403, "only the paired Ground Station can unpair a device")
     link.unpair(body.role)

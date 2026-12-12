@@ -13,7 +13,7 @@ router = APIRouter(prefix="/api/reports", tags=["reports"])
 async def session_report(request: Request, format: str = "md", x_device_token: str | None = Header(default=None)):
     link = request.app.state.link
     if link.required:
-        dev = link.devices.get(x_device_token or "")
+        dev = link.device(x_device_token)
         if dev is None or dev.role != "ground_station":
             raise HTTPException(403, "reports are available to the paired Ground Station only")
     if format not in ("md", "json"):

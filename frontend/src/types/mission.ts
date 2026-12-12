@@ -105,8 +105,10 @@ export interface Presentation {
 }
 export type OperatingMode = "simulation" | "live_monitoring";
 export type Freshness = "fresh" | "aging" | "stale" | "future_epoch";
+/** Object in an upcoming Space-Track debris conjunction (Pc is Space-Track's published value). */
+export interface DebrisWatchRole { role: "debris" | "threatened"; tier: "HIGH" | "ELEVATED" | "MONITOR"; partner: string; tca: string; pc: number | null; sources: string[] }
 export interface LiveEntry {
-  norad_id: number; name: string; class: string; groups: string[]; cospar_id: string | null;
+  norad_id: number; name: string; class: string; groups: string[]; cospar_id: string | null; debris_watch?: DebrisWatchRole | null;
   element_set: { format: "OMM" | "TLE"; epoch_utc: string; version: string; mean_motion_rev_day: number; eccentricity: number; inclination_deg: number };
   epoch_age_days: number; freshness: Freshness; provenance: "published_orbital_elements";
   satcat: { OBJECT_TYPE?: string; OPS_STATUS_CODE?: string; OWNER?: string; LAUNCH_DATE?: string; LAUNCH_SITE?: string; RCS?: string } | null;
@@ -116,6 +118,7 @@ export interface LiveMeta {
   available: boolean; catalogue_version?: string | null; objects?: number; classes?: Record<string, number>; class_colors?: Record<string, string>;
   freshness?: Record<string, number>; freshness_rule?: string; feeds?: LiveFeed[]; provider?: { throttled_until: number | null; feeds_on_hold: Record<string, number> };
   loaded_at?: number | null; loading?: boolean; attribution?: { source: string; use: string; terms: string }[];
+  debris_watch?: { objects: number; source: string; note: string };
   selected?: number | null; selected_entry?: LiveEntry | null; track?: Vec3[]; track_provenance?: string; entries?: LiveEntry[];
   ground_track?: [number, number][];
   passes?: { observer: { lat_deg: number; lon_deg: number }; observer_name?: string; min_elevation_deg: number; window_hours: number; method: string;
