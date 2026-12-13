@@ -192,15 +192,17 @@ export interface IssTelemetry {
   enabled?: boolean; status: "disabled" | "idle" | "connecting" | "live" | "no_signal"; detail?: string; source?: string;
   joints?: Record<string, { value_deg: number; feed_time_ms: number | null; received_at: number; label: string }>; signal_age_s?: number | null;
 }
+/** Geocentric planet positions, au, ECI J2000 axes. */
+export type PlanetPositions = Record<string, Vec3>;
 export interface LiveStatePayload {
-  utc: string; unix: number; catalogue_version: string; gmst_rad: number; sun_eci: Vec3; moon_eci_km: Vec3; provenance: string; method: string;
+  utc: string; unix: number; catalogue_version: string; gmst_rad: number; sun_eci: Vec3; moon_eci_km: Vec3; planets_eci_au?: PlanetPositions; provenance: string; method: string;
   r_km: (number | null)[]; v_km_s: (number | null)[]; selected: LiveEstimate | null; iss_telemetry: IssTelemetry; nearest?: NearObject[];
 }
 export interface DecisionState {
   decisions: Decision[]; candidates: Candidate[]; manoeuvres: ManoeuvreRecord[]; dv_used_m_s: number; policy: Record<string, number | boolean>;
 }
 export interface CameraRequest { mode: string; command_id: string; sim_time: number }
-export interface Orientation { gmst_rad: number; sun_eci: Vec3; moon_eci_km?: Vec3 }
+export interface Orientation { gmst_rad: number; sun_eci: Vec3; moon_eci_km?: Vec3; planets_eci_au?: PlanetPositions }
 
 export interface SessionSnapshot {
   session_id: string; generation: number; revision: number; seq: number; created_at: number;
@@ -224,6 +226,7 @@ export interface SessionSnapshot {
   gmst_rad?: number;
   sun_eci?: Vec3;
   moon_eci_km?: Vec3;
+  planets_eci_au?: PlanetPositions;
   clock: Clock;
   objects: ObjectState[];
 }

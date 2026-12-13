@@ -8,6 +8,7 @@ import { Environment, Lightformer, Line, OrbitControls, useGLTF } from "@react-t
 import * as THREE from "three";
 import { Earth, R_E, Stars } from "./Earth";
 import { StarMapBackground } from "./Sky";
+import { Moon, SunAndPlanets, type SkyState } from "./SolarSystem";
 import { eciDirToScene, eciToScene, M_PER_UNIT, propagate } from "../simulation/orbit";
 import type { MissionState, Vec3 } from "../types/mission";
 import "./scene.css";
@@ -475,7 +476,7 @@ const World = memo(function World({ missionRef, mode, freeTarget, freeZoom, qual
   perf: MutableRefObject<PerfSample>; onTextureStatus?: (s: { day: boolean; night: boolean }) => void;
 }) {
   const live = useRef<LiveMap>({});
-  const orientation = useRef({ gmst: 0, sun: new THREE.Vector3(1, 0, 0) });
+  const orientation = useRef<SkyState & { gmst: number }>({ gmst: 0, sun: new THREE.Vector3(1, 0, 0), moon: null, planets: null });
   const [skyMap, setSkyMap] = useState<boolean | null>(null);
   const onSky = useCallback((ok: boolean) => { setSkyMap(ok); onSkyStatus?.(ok); }, [onSkyStatus]);
   const focusRef = useRef(new THREE.Vector3());
@@ -493,6 +494,8 @@ const World = memo(function World({ missionRef, mode, freeTarget, freeZoom, qual
       const dt = Math.max(0, Math.min(30, (now - (ms.live?.receivedAt ?? now)) / 1000));
       orientation.current.gmst = lp.gmst_rad + 7.2921159e-5 * dt;
       orientation.current.sun.set(...eciDirToScene(lp.sun_eci));
+      orientation.current.moon = lp.moon_eci_km;
+      orientation.current.planets = lp.planets_eci_au ?? null;
       return;
     }
     const or = ms.orientation;
@@ -501,6 +504,8 @@ const World = memo(function World({ missionRef, mode, freeTarget, freeZoom, qual
       // interpolate Earth rotation with the same display clock (sidereal rate)
       orientation.current.gmst = gm + 7.2921159e-5 * dt;
       orientation.current.sun.set(...eciDirToScene(sun));
+      orientation.current.moon = or.moon_eci_km ?? null;
+      orientation.current.planets = or.planets_eci_au ?? null;
     }
   }, -2); // Publish this frame's positions before camera controls, models and labels.
 
@@ -528,6 +533,9 @@ const World = memo(function World({ missionRef, mode, freeTarget, freeZoom, qual
       {SKY_ENABLED ? <StarMapBackground onStatus={onSky} /> : null}
       <SkyFollowsCamera>
         {skyMap !== true && <Stars count={quality.stars} />}
+        <Suspense fallback={null}>
+          <SunAndPlanets sky={orientation} label={(name) => overlays.labels && <ScreenLabel layer={layer} earth={root} text={name} cls="sc-label sky" />} />
+        </Suspense>
       </SkyFollowsCamera>
       <ambientLight intensity={liveMode ? 0.55 : 0.05} />
       {/* Local reflection environment for metallic spacecraft materials (no network HDRI):
@@ -543,6 +551,9 @@ const World = memo(function World({ missionRef, mode, freeTarget, freeZoom, qual
           <EarthAxes layer={layer} earth={root}/>}
 
         <Earth segments={quality.segments} clouds={quality.clouds} orientation={orientation} onTextureStatus={onTextureStatus} />
+        <Suspense fallback={null}>
+          <Moon sky={orientation}>{overlays.labels && <ScreenLabel layer={layer} earth={root} text="Moon" cls="sc-label sky" />}</Moon>
+        </Suspense>
         {overlays.trajectories && <TrajVisibility scaleRef={scaleRef}>{meta.map((o) => traj[o.object_id] && (
           <Line key={o.object_id} points={traj[o.object_id]} color={o.role === "primary" ? COLORS.primary : COLORS.secondary}
             lineWidth={1.6} transparent opacity={0.9} />

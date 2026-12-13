@@ -82,7 +82,7 @@ export function MissionProvider({ children }: { children: ReactNode }) {
       setState((s) => ({
         ...s, session: snap, presence: snap.presence, clock: snap.clock, objects: snap.objects,
         stateReceivedAt: performance.now(), serverTime: msg.server_time ?? null, seq: lastSeq,
-        orientation: snap.gmst_rad !== undefined && snap.sun_eci ? { gmst_rad: snap.gmst_rad, sun_eci: snap.sun_eci, moon_eci_km: snap.moon_eci_km } : s.orientation,
+        orientation: snap.gmst_rad !== undefined && snap.sun_eci ? { gmst_rad: snap.gmst_rad, sun_eci: snap.sun_eci, moon_eci_km: snap.moon_eci_km, planets_eci_au: snap.planets_eci_au } : s.orientation,
         lastMessageAt: Date.now(), stale: false, presentationAt: performance.now(),
       }));
     };
@@ -206,7 +206,7 @@ export function MissionProvider({ children }: { children: ReactNode }) {
               return {
                 ...next, clock: msg.payload.clock ?? s.clock, objects: msg.payload.objects ?? s.objects, secondary: msg.payload.secondary_objects ?? s.secondary,
                 stateReceivedAt: performance.now(), serverTime: msg.server_time ?? s.serverTime,
-                orientation: msg.payload.gmst_rad !== undefined ? { gmst_rad: msg.payload.gmst_rad, sun_eci: msg.payload.sun_eci, moon_eci_km: msg.payload.moon_eci_km } : s.orientation,
+                orientation: msg.payload.gmst_rad !== undefined ? { gmst_rad: msg.payload.gmst_rad, sun_eci: msg.payload.sun_eci, moon_eci_km: msg.payload.moon_eci_km, planets_eci_au: msg.payload.planets_eci_au } : s.orientation,
                 session: s.session && msg.payload.selected_object !== undefined
                   ? { ...s.session, selected_object: msg.payload.selected_object, revision: msg.revision ?? s.session.revision,
                       selected_conjunction: msg.payload.selected_conjunction ?? s.session.selected_conjunction }

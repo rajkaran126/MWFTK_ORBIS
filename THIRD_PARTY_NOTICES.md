@@ -40,6 +40,7 @@ The MIT licence covers that project's source code only. No upstream data, models
 | CelesTrak (celestrak.org), Dr. T.S. Kelso | GP element sets (OMM JSON) and SATCAT records | US-government-origin data, no licence; citation requested. Cached per CelesTrak's guidance (no re-fetch under 2 h) |
 | NASA ISSLive via Lightstreamer | ISS joint angles | No published terms of use, so **off by default** (`ORBIS_ISS_TELEMETRY_ENABLED=1` to opt in) |
 | ESA Kelvins Collision Avoidance Challenge | Historical CDM training data | See data/metadata/kelvins_cac_train.md |
+| Solar System Scope (solarsystemscope.com) | Sun and planet textures | CC BY 4.0, attribution required. See frontend/public/assets/planets/CREDITS.md |
 | NASA SVS / Blue Marble / LRO | Earth, star map and Moon textures | See frontend/public/assets/*/CREDITS.md |
 
 ## Python and JavaScript libraries

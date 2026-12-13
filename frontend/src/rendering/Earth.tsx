@@ -1,4 +1,4 @@
-// Earth, atmosphere, clouds, stars and Sun. Earth rotation (GMST) and Sun direction come from the
+// Earth, atmosphere, clouds and stars. Earth rotation (GMST) and Sun direction come from the
 // server so every client shows the same day/night terminator. Real textures are used when installed
 // in /assets/earth/ (day.jpg, night.jpg, clouds.jpg); otherwise a labelled procedural Earth is drawn.
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -48,7 +48,7 @@ void main(){
   proc = mix(proc, vec3(0.9), ice);
   vec3 dayCol = hasDay > 0.5 ? texture2D(dayMap, vUv).rgb : proc;
   float ocean = hasDay > 0.5 ? smoothstep(0.02, 0.0, dayCol.g - dayCol.b * 0.75) : (1.0 - land) * (1.0 - ice);
-  vec3 col = dayCol * (0.13 + 1.35 * sqrt(max(l, 0.0)));
+  vec3 col = dayCol * (0.02 + 1.35 * sqrt(max(l, 0.0)));
   vec3 hv = normalize(s + v);
   float shin = hasDay > 0.5 ? 260.0 : 70.0;
   col += vec3(1.0, 0.94, 0.82) * pow(max(dot(n, hv), 0.0), shin) * ocean * day * (hasDay > 0.5 ? 0.28 : 0.55);
@@ -200,17 +200,5 @@ export function Stars({ count }: { count: number }) {
     <points geometry={geo}>
       <pointsMaterial size={1.4} sizeAttenuation={false} vertexColors depthWrite={false} toneMapped={false} />
     </points>
-  );
-}
-
-/** Sun disc at its true angular size (0.53 deg) in the server-provided direction. */
-export function Sun({ orientation }: { orientation: React.MutableRefObject<{ sun: THREE.Vector3 }> }) {
-  const m = useRef<THREE.Mesh>(null);
-  useFrame(() => m.current?.position.copy(orientation.current.sun).multiplyScalar(800));
-  return (
-    <mesh ref={m}>
-      <sphereGeometry args={[800 * Math.tan((0.265 * Math.PI) / 180), 24, 12]} />
-      <meshBasicMaterial color={[6, 5.6, 4.8]} toneMapped={false} />
-    </mesh>
   );
 }

@@ -167,6 +167,7 @@ export function SpaceSimulator() {
       <SandboxPanel />
       <footer className="hud hud-br mono">
         Live UTC from the server · keys 1–3 switch camera · Esc stops tracking
+        <br />Planets: real positions, enlarged for visibility · maps Solar System Scope (CC BY 4.0)
       </footer>
     </div>
   );

@@ -249,7 +249,7 @@ makes them exactly reproducible.
 | SciPy DOP853 integrator (optional J2) | numerical propagation for the digital twin | independent numerical check of manoeuvres |
 | SGP4 + TEME→J2000 | real-TLE propagation support | standard for catalogued objects |
 | Closest-approach finder | coarse 20 s scan, then Brent refinement to 0.1 ms | avoids missing the true minimum between frames |
-| Earth rotation (GMST), Sun and Moon positions | correct day/night side, Moon in its true place | visual realism tied to the simulated time |
+| Earth rotation (GMST), Sun, Moon and planet positions | correct day/night side, Moon and planets in their true place | visual realism tied to the simulated time |
 | Collision probability (Pc) | 2-D short-encounter Gaussian integrated over the combined hard-body disc | the standard way operators express risk; **only computed when covariance and object sizes exist** |
 
 Reference frame: ECI J2000, km and km/s. Without covariance the app shows
@@ -262,6 +262,9 @@ Reference frame: ECI J2000, km and km/s. Without covariance the app shows
   rim. The sun direction is computed from the simulated time, so the terminator is in the right place.
 * **Real star background:** NASA SVS star map in correct celestial orientation, with the **Moon** at its computed
   position, true size and tidal locking.
+* **Sun and planets:** Blender models with real maps, in their real directions and phases for the current time (JPL
+  approximate elements, within about 0.1° of JPL Horizons). The Sun has its true angular size; planets are enlarged to
+  8 pixels, because at true size they are smaller than one pixel.
 * **Spacecraft:** ORBIS-1 (purple, primary) and the secondary object (orange, a spent upper stage), modelled in Blender.
 * **Orbit lines:** one orbital period of each object's current orbit.
 * **Closest-approach marker:** where and when the two objects come nearest.

@@ -22,7 +22,7 @@ from app.live.celestrak import CelesTrak, parse_satcat
 from app.live.classify import CLASS_COLORS, classify
 from app.live.elements import ElementSet, Propagator, geodetic, parse_elements
 from app.live.iss_telemetry import IssTelemetry
-from app.orbital_physics.earth import gmst_rad, moon_eci_km, sun_unit_eci
+from app.orbital_physics.earth import sky_payload
 
 log = get_logger("live")
 
@@ -157,8 +157,7 @@ class LiveMonitor:
         jd = t.timestamp() / 86400.0 + 2440587.5
         self._last = {"utc": t.isoformat(), "unix": t.timestamp(), "catalogue_version": self.version,
                       "ids": ids, "r": r, "v": v, "ok": ok,
-                      "orientation": {"gmst_rad": round(gmst_rad(jd), 7), "sun_eci": [round(c, 6) for c in sun_unit_eci(jd)],
-                                      "moon_eci_km": [round(c, 1) for c in moon_eci_km(jd)]}}
+                      "orientation": sky_payload(jd)}
         return self._last
 
     def state_payload(self, selected: int | None) -> dict | None:

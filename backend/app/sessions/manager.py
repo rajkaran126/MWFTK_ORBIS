@@ -25,7 +25,7 @@ from app.presentation import director
 from app.digital_twin.twin import fingerprint, rtn_to_eci, simulate_candidate
 from app.orbital_physics.collision_probability import collision_probability
 from app.orbital_physics.conjunction import find_tca
-from app.orbital_physics.earth import gmst_rad, jd_from_iso, moon_eci_km, sun_unit_eci
+from app.orbital_physics.earth import jd_from_iso, sky_payload
 from app.orbital_physics.twobody import add, norm, orbital_summary, propagate, sub
 from app.schemas.mission import Command
 from app.simulation.clock import ALLOWED_SCALES, SimClock
@@ -222,12 +222,10 @@ class MissionSession:
         return counts
 
     def orientation(self) -> dict:
-        """Earth rotation angle and Sun direction at the current sim time (shared by all renderers)."""
+        """Earth rotation, Sun, Moon and planets at the current sim time (shared by all renderers)."""
         if self.scenario is None:
             return {}
-        jd = jd_from_iso(self.scenario.epoch_utc, self.clock.sim_time)
-        return {"gmst_rad": round(gmst_rad(jd), 7), "sun_eci": [round(c, 6) for c in sun_unit_eci(jd)],
-                "moon_eci_km": [round(c, 1) for c in moon_eci_km(jd)]}
+        return sky_payload(jd_from_iso(self.scenario.epoch_utc, self.clock.sim_time))
 
     def state_payload(self) -> dict:
         return {
