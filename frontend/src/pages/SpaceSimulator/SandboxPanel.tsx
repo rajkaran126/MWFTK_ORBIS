@@ -27,12 +27,15 @@ export function SandboxPanel() {
   const [craft, setCraft] = useState({ mass: "500", isp: "220" });
   const [busy, setBusy] = useState<"" | "place" | "paths" | "live">("");
   const [msg, setMsg] = useState("");
-  const active = session?.scenario?.provenance === "sandbox_scenario";
+  // The server keeps the last practice scenario loaded after returning to live monitoring, so check the mode too.
+  const active = session?.operating_mode === "simulation" && session?.scenario?.provenance === "sandbox_scenario";
   const realPair = active && session?.scenario?.name.startsWith("Practice plan");
   const opt = session?.optimization as { generation: number; proposals: Proposal[] } | null | undefined;
   const proposals = active && opt?.generation === session?.generation ? opt.proposals : null;
   useEffect(() => { if (proposals) setBusy((b) => (b === "paths" ? "" : b)); }, [proposals]);
   useEffect(() => { if (active) setOpen(true); }, [active, session?.generation]);
+  // Leaving the practice copy (← Back, ⌂ Original view, Back to live) closes the planner and drops its stale results.
+  useEffect(() => { if (!active) { setOpen(false); setPractice(false); setOfficial(null); setMsg(""); } }, [active]);
   useEffect(() => {
     const on = (e: Event) => { setOfficial((e as CustomEvent).detail?.official ?? null); setOpen(true); setPractice(false); };
     addEventListener("orbis:avoidance", on);

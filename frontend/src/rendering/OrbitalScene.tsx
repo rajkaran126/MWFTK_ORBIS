@@ -239,6 +239,12 @@ function CameraRig({ mode, live, mission, focusRef, scaleRef, root }: {
     window.addEventListener("orbis:fit",request);
     return ()=>window.removeEventListener("orbis:fit",request);
   },[]);
+  const home = useRef(false); // "Original view": fly back to the starting globe position
+  useEffect(()=>{
+    const request = ()=>{home.current=true; fit.current=false; closeUp.current=false;};
+    window.addEventListener("orbis:home",request);
+    return ()=>window.removeEventListener("orbis:home",request);
+  },[]);
   const trackedSel = useRef<number | null>(null);
   const transition=useRef<THREE.Vector3 | null>(null);
   // eased flight between two camera offsets (relative to the current focus): direction slerped, distance lerped in log space
@@ -305,6 +311,11 @@ function CameraRig({ mode, live, mission, focusRef, scaleRef, root }: {
         fly(direction.multiplyScalar(Math.min(395,radius*1.23/Math.sin(angle))),1.35);
       }
       previousSet.current = group;
+      if (home.current && !want) {
+        home.current = false;
+        camera.up.set(0, 1, 0);
+        fly(new THREE.Vector3(0, 7, 24), 1.4);
+      }
       if (groundTarget.current) {
         const [x,y]=groundTarget.current;
         groundTarget.current=null;

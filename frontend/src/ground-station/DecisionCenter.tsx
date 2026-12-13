@@ -72,7 +72,7 @@ export function DecisionCenter() {
             {d.outcome === "HUMAN_REVIEW" && <p className="small"><b>Escalated:</b> data or confidence is insufficient for an automated recommendation — an operator must review the evidence below.</p>}
           </section>
 
-          <div className="cdm-grid">
+          <div className="cdm-grid dc-grid">
             <section className="gs-panel">
               <h2>Policy checks</h2>
               <table className="log-table"><thead><tr><th>Check</th><th>Status</th><th>Detail</th></tr></thead>

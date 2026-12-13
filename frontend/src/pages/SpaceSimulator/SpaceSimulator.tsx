@@ -11,6 +11,7 @@ import { ErrorBoundary, webglAvailable } from "../../components/ErrorBoundary";
 import "./simulator.css";
 import { Benchmark } from "./Benchmark";
 import { SandboxPanel } from "./SandboxPanel";
+import { ViewHistory } from "./ViewHistory";
 
 const R_EARTH = 6378.137;
 const len = (v: number[]) => Math.hypot(v[0], v[1], v[2]);
@@ -107,6 +108,7 @@ export function SpaceSimulator() {
         {session?.operating_mode === "live_monitoring"
           ? <div className="hud-tag live-tag">LIVE MONITORING — public data · SGP4 estimates from published elements · UTC</div>
           : <div className="hud-tag">PRACTICE COPY — {session?.scenario?.name ?? "none"} · built from real orbit data · nothing real is changed</div>}
+        <ViewHistory mode={mode} setMode={setMode} />
       </header>
 
       <aside className="hud hud-tr">
@@ -166,7 +168,7 @@ export function SpaceSimulator() {
       {!live && <ScenarioContext />}
       <SandboxPanel />
       <footer className="hud hud-br mono">
-        Live UTC from the server · keys 1–3 switch camera · Esc stops tracking
+        Live UTC from the server · keys 1–3 switch camera · Esc stops tracking · Backspace goes back
         <br />Planets: real positions, enlarged for visibility · maps Solar System Scope (CC BY 4.0)
       </footer>
     </div>
@@ -179,14 +181,14 @@ function TwinHud() {
   const live = (session?.candidates ?? []).filter((c) => c.generation === session?.generation);
   const approved = live.find((c) => c.status === "approved");
   const last = session?.manoeuvres?.length ? session.manoeuvres[session.manoeuvres.length - 1] : null;
-  if (!live.length && !last) return null;
+  if (session?.operating_mode === "live_monitoring" || (!live.length && !last)) return null;
   const n = (st: string) => live.filter((c) => c.status === st).length;
   return (
     <div className="hud-twin">
       <b>Digital twin</b> · <span className="ok">{n("validated")} validated</span> · <span className="bad">{n("rejected_by_validation")} rejected</span>
       {approved && <div className="mono">Approved {approved.candidate_id}: simulated burn at {formatSimTime(approved.manoeuvre_time_s)}</div>}
       {last && <div className="mono">Executed {last.candidate_id}: miss {last.miss_before_km.toFixed(3)} → {last.miss_after_km.toFixed(3)} km</div>}
-      <div className="hud-hint">Dashed: hypothetical candidates (cyan valid · red rejected · bright cyan approved); original orbit in purple. Orbit lines appear when the camera is more than 20 km from the focus.</div>
+      <div className="hud-hint" title="Orbit lines appear when the camera is more than 20 km from the focus.">Dashed: candidates (cyan valid · red rejected) · purple: original orbit</div>
     </div>
   );
 }

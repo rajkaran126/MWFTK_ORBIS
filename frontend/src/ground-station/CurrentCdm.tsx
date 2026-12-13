@@ -93,21 +93,24 @@ export function CurrentCdm() {
 
 function EventDetail({ e }: { e: StEvent }) {
   const h = e.history.filter((u) => u.pc != null && u.pc > 0);
-  const W = 360, H = 120, t = h.map((u) => Date.parse(u.created.replace(" ", "T") + "Z")), lp = h.map((u) => Math.log10(u.pc!));
-  const t0 = Math.min(...t), t1 = Math.max(...t), y0 = Math.min(-5, ...lp), y1 = Math.max(-1, ...lp);
-  const px = (v: number) => (t1 === t0 ? W / 2 : ((v - t0) / (t1 - t0)) * (W - 20) + 10), py = (v: number) => H - ((v - y0) / (y1 - y0)) * (H - 16) - 8;
+  const W = 560, H = 170, L = 44, t = h.map((u) => Date.parse(u.created.replace(" ", "T") + "Z")), lp = h.map((u) => Math.log10(u.pc!));
+  const t0 = Math.min(...t), t1 = Math.max(...t), y0 = Math.floor(Math.min(-5, ...lp)), y1 = Math.ceil(Math.max(-1, ...lp));
+  const px = (v: number) => (t1 === t0 ? (W + L) / 2 : ((v - t0) / (t1 - t0)) * (W - L - 20) + L + 10), py = (v: number) => H - ((v - y0) / (y1 - y0)) * (H - 24) - 12;
+  const ticks = Array.from({ length: y1 - y0 + 1 }, (_, k) => y0 + k);
   return (
     <>
       <h2>{e.object_a.name} × {e.object_b.name}</h2>
       <p className="small">NORAD {e.object_a.norad_id} ({e.object_a.type}) and {e.object_b.norad_id} ({e.object_b.type}) · TCA <span className="mono">{e.tca.replace("T", " ").slice(0, 19)} UTC</span></p>
       <p className="small">Latest Pc <b className="mono">{pcFmt(e.latest_pc)}</b> · highest Pc <b className="mono">{pcFmt(e.max_pc)}</b> · latest min range <b className="mono">{e.latest_min_rng ?? "—"} m</b> · {e.n_updates} published update{e.n_updates === 1 ? "" : "s"}</p>
       {h.length > 0 && <figure className="rec-hist">
-        <svg width={W} height={H} role="img" aria-label="Published collision probability of each update over time">
-          <line x1={0} x2={W} y1={py(-4)} y2={py(-4)} className="rec-thr" />
+        <svg className="pc-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Published collision probability of each update over time">
+          {ticks.map((k) => <g key={k}><line x1={L} x2={W} y1={py(k)} y2={py(k)} stroke="#eef0f4" />
+            <text x={L - 6} y={py(k) + 3} textAnchor="end">1e{k}</text></g>)}
+          <line x1={L} x2={W} y1={py(-4)} y2={py(-4)} className="rec-thr" />
           <polyline fill="none" className="rec-line" points={h.map((_, i) => `${px(t[i])},${py(lp[i])}`).join(" ")} />
           {h.map((_, i) => <circle key={i} cx={px(t[i])} cy={py(lp[i])} r={3} className="rec-dot"><title>{`${h[i].created} · Pc ${pcFmt(h[i].pc)}`}</title></circle>)}
         </svg>
-        <figcaption className="muted small">Pc history (log scale) across the published updates; dashed line = 1e-4.</figcaption>
+        <figcaption className="muted small">Published Pc of each update, oldest to newest (log scale); dashed line = 1e-4.</figcaption>
       </figure>}
     </>
   );

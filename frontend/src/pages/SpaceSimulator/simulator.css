@@ -74,3 +74,8 @@
 .sbx-err { margin: 0; color: #ff6b81; }
 .sbx-live { background: #1f2937; border: 1px solid rgba(255,255,255,.2); }
 .sbx-link { background: none; border: 0; color: #c09afc; text-align: left; padding: 0; cursor: pointer; font-size: 12px; text-decoration: underline; }
+
+/* Back / Original view (top-left panel) */
+.hud-nav { margin-top: 6px; gap: 8px; flex-wrap: wrap; }
+.hud-nav .hud-btn:disabled { opacity: .4; cursor: default; }
+.hud-nav-err { color: #ff8a8a; font-size: 11px; }

@@ -48,8 +48,8 @@
 .ctx .ctx-pair[aria-pressed=true]{color:var(--accent)}
 .ctx button:focus-visible {outline:2px solid var(--accent);outline-offset:1px}
 
-.ctx-scenario {top:235px}
-.simx:has(.ctx-scenario) .hud-tr {max-height:205px;overflow:auto}
+.ctx-scenario {top:250px}
+.simx:has(.ctx-scenario) .hud-tr {max-height:222px;overflow:auto}
 
 .ctx-map .ground-paths {position:absolute;inset:0;width:100%;height:100%;z-index:1;overflow:hidden}
 .ctx-map i {z-index:2;border:1px solid #fffd}
@@ -94,3 +94,9 @@
 .ctx-fuel {display:grid;gap:4px;margin:6px 0}
 .ctx-fuel label {display:grid;gap:2px;font-size:11px}
 .ctx-fuel input {width:90px}
+
+/* The Avoidance planner sits left of the Context panel, never underneath it. */
+.simx:has(.ctx) .sbx,.simx:has(.ctx) .sbx-open {right:calc(28px + clamp(276px,23vw,352px));bottom:84px}
+.simx:has(.ctx-wide) .sbx,.simx:has(.ctx-wide) .sbx-open {right:calc(28px + min(440px,42vw))}
+.simx:has(.ctx) .sbx {max-height:calc(100vh - 300px)}
+@media(max-width:960px){.simx:has(.ctx) .sbx,.simx:has(.ctx) .sbx-open{right:265px}}

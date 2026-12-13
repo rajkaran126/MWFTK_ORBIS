@@ -42,9 +42,13 @@ b.ok { color: #15803d; } b.bad { color: #b42318; } b.warn { color: #b45309; }
 .warn-text { color: #b45309; font-size: 12.5px; }
 .empty p { color: #4b5563; font-size: 13.5px; line-height: 1.55; }
 .range-chart { width: 100%; }
-.logs .log-table, .kv-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.log-table, .kv-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 .log-table th, .log-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #f0f1f5; vertical-align: top; }
-.log-table th { font-size: 11px; color: #6b7280; font-weight: 600; position: sticky; top: 56px; background: #fff; }
+/* Headers stick only inside their own scroll box: a page-level offset depends on the top bar's height, which wraps. */
+.log-table th { font-size: 11px; color: #6b7280; font-weight: 600; background: #fff; white-space: nowrap; }
+.cdm-list .log-table th, .table-scroll .log-table th { position: sticky; top: 0; z-index: 1; box-shadow: inset 0 -1px #e3e6ec; }
+.table-scroll { max-height: 68vh; overflow: auto; }
+.log-table td.mono { white-space: nowrap; }
 .kind { font-size: 10.5px; font-weight: 700; letter-spacing: .03em; padding: 2px 6px; border-radius: 4px; background: #eef0f4; white-space: nowrap; }
 .kind.k-command { background: #fee4e2; color: #b42318; } .kind.k-conjunction { background: #fef3c7; color: #92400e; }
 .kind.k-scenario, .kind.k-simulation { background: var(--lavender); color: var(--purple); } .kind.k-client { background: #e0f2fe; color: #075985; }
@@ -54,7 +58,12 @@ b.ok { color: #15803d; } b.bad { color: #b42318; } b.warn { color: #b45309; }
 
 /* Phase 05: CDM intelligence, prediction, analytics */
 .cdm, .pred, .analytics { display: grid; gap: 16px; }
-.cdm-grid { display: grid; grid-template-columns: minmax(300px, .8fr) minmax(0, 2fr); gap: 16px; }
+.cdm-grid { display: grid; grid-template-columns: minmax(420px, 1fr) minmax(0, 1.6fr); gap: 16px; align-items: start; }
+.cdm-grid > * { min-width: 0; overflow-x: auto; } /* a wide table scrolls inside its card instead of pushing the page */
+.dc-grid { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+.dc-grid .log-table td:first-child { white-space: nowrap; }
+.pc-chart { width: 100%; max-width: 640px; height: auto; display: block; }
+.pc-chart text { font-size: 10px; fill: #6b7280; font-family: ui-monospace, Consolas, monospace; }
 .cdm-list { max-height: 560px; overflow: auto; }
 .log-table tr.sel td { background: #f6f3fc; }
 .banner { background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 10px 14px; margin: 0; }

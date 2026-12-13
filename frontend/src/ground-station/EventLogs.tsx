@@ -71,7 +71,7 @@ export function EventLogs() {
       </header>
       {err && <p className="warn-text">Could not load history: {err}. Showing live events only.</p>}
       <p className="muted small">Recorded by the mission server. Times: local wall clock and simulation time since scenario epoch. Nothing here is fabricated; later phases add prediction, decision and manoeuvre events.</p>
-      <table className="log-table">
+      <div className="table-scroll"><table className="log-table">
         <thead><tr><th>#</th><th>Wall time</th><th>Sim time</th><th>Kind</th><th>Scenario</th><th>Gen</th><th>Message</th><th>Ref</th></tr></thead>
         <tbody>
           {shown.length === 0 ? <tr><td colSpan={8} className="muted">No events match.</td></tr> : shown.map((e, i) => (
@@ -87,7 +87,7 @@ export function EventLogs() {
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
     </section>
   );
 }

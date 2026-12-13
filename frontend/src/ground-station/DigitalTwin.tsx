@@ -19,7 +19,9 @@ export function DigitalTwin() {
   const state = useMission();
   const sendCommand = useMissionCommand();
   const s = state.session;
-  const now = state.clock?.sim_time ?? 0;
+  const clock = state.clock;
+  const now = clock?.sim_time ?? 0;
+  const [clockMsg, setClockMsg] = useState<string | null>(null);
   const [burn, setBurn] = useState<string>("");
   const [dv, setDv] = useState<[string, string, string]>(["0", "0.6", "0"]);
   const [busy, setBusy] = useState(false);
@@ -49,6 +51,11 @@ export function DigitalTwin() {
     const r = await sendCommand("APPROVE_MANOEUVRE", { candidate_id: c.candidate_id, operator_token: token }, { bindGeneration: true });
     if (r.ok) { setApproving(null); setToken(""); setAck(false); } else setMsg(`Approval refused: ${r.reason}`);
   };
+  const clockCmd = async (type: "PLAY" | "PAUSE" | "SET_TIME_SCALE", payload: Record<string, unknown> = {}) => {
+    setClockMsg(null);
+    const r = await sendCommand(type, payload);
+    if (!r.ok) setClockMsg(r.reason ?? "rejected");
+  };
   const reject = async (c: Candidate) => {
     const r = await sendCommand("REJECT_MANOEUVRE", { candidate_id: c.candidate_id });
     if (!r.ok) setMsg(r.reason ?? "rejected");
@@ -68,6 +75,15 @@ export function DigitalTwin() {
           <div className="kpi"><span>Delta-v used / budget</span><b className="mono">{used.toFixed(3)} / {budget.toFixed(1)} m/s</b></div>
         </div>
         {conj && conj.collision_probability === null && <p className="warn-text small">{PC_UNAVAILABLE} Miss distance alone is never converted into a probability.</p>}
+        {s.operating_mode === "simulation" && <div className="panel-tools">
+          <span className="mono">Simulation clock {formatSimTime(now)} · {clock?.running ? `${clock.time_scale}× running` : "paused"}</span>
+          <button className="btn primary" disabled={state.stale} onClick={() => clockCmd(clock?.running ? "PAUSE" : "PLAY")}>{clock?.running ? "❚❚ Pause" : "▶ Play"}</button>
+          <label className="small">Speed <select value={clock?.time_scale ?? 1} disabled={state.stale}
+            onChange={(e) => clockCmd("SET_TIME_SCALE", { time_scale: Number(e.target.value) })}>
+            {[1, 10, 60].map((x) => <option key={x} value={x}>{x}×</option>)}</select></label>
+          <span className="muted small">An approved burn executes when the clock reaches its burn time.</span>
+        </div>}
+        {clockMsg && <p className="warn-text small">{clockMsg}</p>}
       </section>
 
       <section className="gs-panel">
