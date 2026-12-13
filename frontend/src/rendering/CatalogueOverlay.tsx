@@ -1,16 +1,27 @@
-import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Line } from "@react-three/drei";
 import * as THREE from "three";
 import { eciToScene } from "../simulation/orbit";
+import { liveObjectState } from "./LiveLayer";
 import type { LiveMeta, MissionState, Vec3 } from "../types/mission";
 
 import { colorFor, completeTrack, selection } from "../simulation/catalogue";
 const earthRadius = 6.378137;
 
-export function InspectionPaths({ mission, index, mode }: {
-  mission: MutableRefObject<MissionState>; index: Map<number, number>; mode: string;
+// Far from Earth (MMS: ~170,000 km) a 32-bit vertex only resolves ~15 m, so paths drawn in Earth-centred coordinates
+// miss a metre-sized model. Vertices are stored relative to an anchor kept within REANCHOR of the camera focus instead.
+const REANCHOR = 0.5; // scene units (500 km)
+
+export function InspectionPaths({ mission, index, mode, root }: {
+  mission: MutableRefObject<MissionState>; index: Map<number, number>; mode: string; root: MutableRefObject<THREE.Group | null>;
 }) {
+  const [anchor, setAnchor] = useState<Vec3>([0, 0, 0]);
+  useFrame(() => {
+    const r = root.current?.position; // floating origin = -focus
+    if (r && Math.hypot(r.x + anchor[0], r.y + anchor[1], r.z + anchor[2]) > REANCHOR) setAnchor([-r.x, -r.y, -r.z]);
+  });
+  const rel = (p: Vec3): Vec3 => [p[0] - anchor[0], p[1] - anchor[1], p[2] - anchor[2]];
   const live = mission.current.session?.live;
   const ready = mission.current.live?.payload.catalogue_version;
   const paths = useMemo(() => selection(live).map((id,i) => {
@@ -19,9 +30,9 @@ export function InspectionPaths({ mission, index, mode }: {
     const track = live && !debris ? completeTrack(live,mission.current.live?.payload,idx) : [];
     const pair = live?.inspect?.pairs[0];
     const arc = pair?.a === id ? pair.arc_a : pair?.b === id ? pair.arc_b : undefined;
-    return { id, color:colorFor(i,debris), pts:track.map(eciToScene), arc:debris ? undefined : arc?.map(eciToScene) };
-  }),[live, index, ready, mission]);
-  return <>{paths.map(({id,color,pts,arc}) => <group key={id}>
+    return { id, color:colorFor(i,debris), pts:track.map(p => rel(eciToScene(p))), arc:debris ? undefined : arc?.map(p => rel(eciToScene(p))) };
+  }),[live, index, ready, mission, anchor]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <group position={anchor}>{paths.map(({id,color,pts,arc}) => <group key={id}>
     {pts.length>1 && <>
       <Line points={pts} color={color} transparent opacity={0.31} lineWidth={1.3}
         depthTest={false} depthWrite={false} renderOrder={1} />
@@ -30,7 +41,7 @@ export function InspectionPaths({ mission, index, mode }: {
     </>}
     {mode==="conjunction" && arc && arc.length>1 &&
       <Line points={arc} color={color} lineWidth={3} depthWrite={false} />}
-  </group>)}</>;
+  </group>)}</group>;
 }
 
 // Labels share one screen-space canvas. Only a bounded number of names are drawn.
@@ -144,7 +155,8 @@ export function CatalogueOverlay({ layer, root, mission, points, index, mode }: 
     const draw = (i: number, rank: number) => {
       const entry = live.entries![i];
       if (!entry || i >= count || (rank < 0 && ids.includes(entry.norad_id))) return;
-      point.fromBufferAttribute(pos,i);
+      const st = rank >= 0 ? liveObjectState(m, i) : null; // selected: full precision, same instant as its model
+      if (st) point.set(...eciToScene(st.r)); else point.fromBufferAttribute(pos,i);
       if (point.lengthSq() < 1 || !project(point)) return;
       if (rank < 0 && used.some(([a,b,c]) => ndc.x > a-38 && ndc.x < c+38 && Math.abs(ndc.y-b)<90)) return;
       const selected = entry.norad_id === live.selected;

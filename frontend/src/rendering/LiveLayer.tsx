@@ -115,7 +115,7 @@ export function LiveLayer({ mission, root, scaleRef, layer, mode }: {
     <group>
       <primitive object={points} />
       <CatalogueOverlay layer={layer} mode={mode} root={root} mission={mission} points={points} index={index} />
-      <InspectionPaths mission={mission} index={index} mode={mode} />
+      <InspectionPaths mission={mission} index={index} mode={mode} root={root} />
       {selIdx>=0 && !debris && !multi && <>
         <OrbitRing mission={mission} root={root} />
 

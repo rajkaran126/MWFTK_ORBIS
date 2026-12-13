@@ -102,6 +102,7 @@ export function GroundTrack({ mission, selState, multi }: { multi:boolean; missi
   useEffect(()=>()=>{track.geometry.dispose();track.material.dispose();},[track]);
   const lastSample=useRef<unknown>(null);
   const lastTime=useRef(-Infinity);
+  const ends=useRef<THREE.Vector3[]>([]);
   useFrame(()=>{
     const m=mission.current, st=selState(), entry=m.session?.live?.selected_entry;
     rays.visible=foot.visible=!!st && !!entry;
@@ -114,19 +115,25 @@ export function GroundTrack({ mission, selState, multi }: { multi:boolean; missi
       gt.forEach(([la,lo],i)=>{const p=ecefToScene(la,lo,8,gm);pos.setXYZ(i,p.x,p.y,p.z);});
       pos.needsUpdate=true;track.computeLineDistances();
     }
+    // Rays anchored at the satellite, vertices relative to it: far from Earth an absolute 32-bit start point lands
+    // metres off the model (see InspectionPaths).
     const lines=rays.geometry.getAttribute("position") as THREE.BufferAttribute;
-    const start=eciToScene(st.r);
-    for(let k=0;k<4;k++) lines.setXYZ(k*2,...start);
-    lines.needsUpdate=true;
-    if(performance.now()-lastTime.current<65) return;
-    lastTime.current=performance.now();
-    const edge=foot.geometry.getAttribute("position") as THREE.BufferAttribute;
-    footprint(st.r,st.v,regime(entry.element_set),angle.current,96).forEach((p,k)=>{
-      const end=new THREE.Vector3(...eciToScene(p)).setLength(R_E_UNITS+.009);
-      edge.setXYZ(k,end.x,end.y,end.z);
-      if(k<96 && k%24===0) lines.setXYZ(k/12+1,end.x,end.y,end.z);
+    rays.position.set(...eciToScene(st.r));
+    if(performance.now()-lastTime.current>=65) {
+      lastTime.current=performance.now();
+      const edge=foot.geometry.getAttribute("position") as THREE.BufferAttribute;
+      footprint(st.r,st.v,regime(entry.element_set),angle.current,96).forEach((p,k)=>{
+        const end=new THREE.Vector3(...eciToScene(p)).setLength(R_E_UNITS+.009);
+        edge.setXYZ(k,end.x,end.y,end.z);
+        if(k<96 && k%24===0) ends.current[k/24]=end;
+      });
+      edge.needsUpdate=true;foot.computeLineDistances();
+    }
+    ends.current.forEach((end,k)=>{
+      lines.setXYZ(k*2,0,0,0);
+      lines.setXYZ(k*2+1,end.x-rays.position.x,end.y-rays.position.y,end.z-rays.position.z);
     });
-    edge.needsUpdate=true;foot.computeLineDistances();
+    lines.needsUpdate=true;
   });
   return <group><primitive object={track}/><primitive object={foot}/><primitive object={rays}/></group>;
 }
