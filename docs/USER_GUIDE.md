@@ -53,7 +53,7 @@ ORBIS allows exactly **one Simulator and one Ground Station** at a time. Pairing
 1. **Ground Station first**: when the Workspace opens, a box asks for the **operator token**. Type the token the team set
    in the server's `.env` file (`ORBIS_OPERATOR_TOKEN`) and press **Claim**.
 2. **Then the Simulator**: on the Ground Station open **System Settings**, find **Mission Link** and press
-   **Pair simulator**. A six-digit code appears (valid for 10 minutes, single use; there is also a one-click link).
+   **Pair simulator**. A six-digit code appears (valid for 5 minutes, single use; there is also a one-click link).
    On the Simulator laptop, type the code in the pairing box and press **Pair**.
 3. Done. The top bar shows the link as synchronised.
 
@@ -77,16 +77,23 @@ A full-screen 3D view of Earth. What is on it:
   1. **Globe**: the whole Earth. Click a satellite to fly to it and follow it.
   2. **Conjunction inspection**: zooms to the two objects that come close.
   3. **Manoeuvre comparison (hypothetical)**: shows the original orbit and the "what if we fire the engine" orbits.
-- **Overlay buttons** (scenario mode): **Labels**, **Orbits**, **Velocity**, **Closest approach**, **Uncertainty**.
+- **Overlay buttons** (practice copy): **Labels**, **Orbits**, **Velocity**, **Closest approach**, **Uncertainty**.
   Click to switch each one on or off.
 - **FPS counter**: how smoothly the 3D view runs.
-- **Bottom left (scenario mode)**: one button per object (click to select it), its altitude, speed, inclination and
+- **Bottom left (practice copy)**: one button per object (click to select it), its altitude, speed, inclination and
   orbit period, and the **Closest approach** box: when it happens, the miss distance in km and the relative speed.
+- **Context panel (right side, live mode)**: **⌕** searches the catalogue; the selected objects (up to 4) are listed with
+  their colour. For a selected satellite it shows **Close approaches** (every object within 50 km in the next 24 hours),
+  **Fuel used so far (estimate)**, a ground map, **Follow**, **Pin** (keep the selection when clicking another object),
+  **Note**, and nearby objects within a radius you choose. See "Close approaches, avoidance planner and fuel used".
+- **Avoidance planner** button: opens the planner for practice copies (see "Close approaches, avoidance planner and
+  fuel used").
 - **Bottom left (live mode)**: the colour legend, the selected object's details, **Track** / **Stop tracking (Esc)**.
   Click any dot to fly to it and follow it. **Shift-click 2-4 dots** to inspect their closest approaches.
 - **Debris watch colours (live mode)**: objects in an upcoming real debris conjunction from Space-Track are drawn larger,
   orange for ELEVATED and red for HIGH. Click one to see its partner, the time of closest approach and the published Pc.
-- Dots are symbols with a fixed size; when you are close enough, the selected object is drawn as a true-size model.
+- Dots are symbols with a fixed size. The selected object is drawn as a 3D model that grows as you zoom in, like the
+  Earth does. It never gets smaller than a clearly visible size or than its true size.
 - **Esc** stops following an object.
 
 ## Ground Station layout
@@ -103,12 +110,16 @@ A full-screen 3D view of Earth. What is on it:
 
 The home page of the Ground Station: a summary of everything at once.
 
-- **Top tiles**: Tracked objects, Active conjunctions, Latest decision, Pending operator reviews, Simulation time,
-  Model availability. A dash (—) means "not known yet", never a made-up value.
+- **Top tiles**: in live mode, **Tracked objects** (size of the live catalogue) and **Close approaches < 50 km** (for the
+  satellite selected in the Simulator, next 24 hours, with how many are under 5 km); with a practice copy loaded,
+  its objects and its conjunction. Then Latest decision, Pending operator reviews, Simulation time and Model
+  availability. A dash (—) means "not known yet", never a made-up value.
 - **Synchronized orbital view**: a small 3D view of the same scene as the Simulator. Pick a local camera, or press
-  **Request on simulator** to switch the Simulator's camera too.
-- **Simulated telemetry**: position and speed numbers of the selected object.
-- **Range evolution**: a chart of the distance between the two objects over time, with the closest approach marked.
+  **Request on simulator** to switch the Simulator's camera too. Scrolling over it scrolls the page; pinch to zoom.
+- **Practice copy state**: position and speed numbers of the selected object in the practice copy (estimates from real
+  orbit data, not on-board telemetry). With no practice copy loaded it says so.
+- **Range evolution**: a chart of the distance between the two objects of the practice copy over time, with the
+  closest approach marked. In live mode, close approaches are listed in the Simulator's Context panel instead.
 - **Prediction history**: the latest AI predictions. **Open AI prediction** goes to that page.
 - **Decision status**: the latest decision, manoeuvre candidates (generated, validated, approved, rejected), simulated
   executions and fuel used (Δv). **Open Decision Center** goes there.
@@ -195,6 +206,8 @@ What you see:
 ## Decision Center page
 
 Turns evidence into a recommended action for the current practice copy. Nothing is ever executed automatically.
+It needs a practice copy: press **Plan avoidance** on a close approach in the Simulator (or place an object in the
+Avoidance planner) first.
 
 1. Optionally choose a prediction in **Link prediction** (one you ran on the AI Risk Prediction page).
 2. Press **Assess decision**.
@@ -207,7 +220,8 @@ Turns evidence into a recommended action for the current practice copy. Nothing 
 
 ## Orbital Digital Twin page
 
-Plan a hypothetical engine burn ("manoeuvre") safely before anything happens.
+Plan a hypothetical engine burn ("manoeuvre") safely before anything happens. It works on the loaded practice copy
+(made with **Plan avoidance** in the Simulator); with none loaded, there is nothing to manoeuvre.
 
 1. Set **Burn at (s)** (when, in simulation seconds) and the **Δv** (change of speed, m/s) in the R (radial),
    T (in-track) and N (cross-track) directions, or press a preset such as **In-track +0.6 m/s, in 2 min**.
@@ -269,11 +283,15 @@ The chat assistant on the Ground Station (button at the bottom right).
 
 ## Close approaches, avoidance planner and fuel used
 
+Which debris or satellites might hit (collide with) my satellite, how to compare their trajectories, and how to plan
+a way around them (for example: "is anything going to collide with the ISS?" — select the ISS in the Simulator and
+read its Close approaches list). Everything starts from real public data; nothing is staged.
+
 - **Close approaches** (Context panel, after you select a satellite): every catalogued object that comes within 50 km
   in the next 24 hours, closest first, with the time, distance, place (latitude, longitude, height) and relative speed.
   Passes under 5 km are red. Where Space-Track publishes an official warning, its collision chance is shown.
-- **Compare**: tick objects in that list (up to 3) to draw their paths with the selected satellite and see whether
-  and where they meet.
+- **Compare trajectories**: tick objects in that list (up to 3) to draw their paths with the selected satellite and see
+  whether and where they meet: the time and the point in space of their closest approach.
 - **Plan avoidance**: makes a practice copy of that real close approach (same meeting time, place and distance,
   starting 90 minutes before) and opens the **Avoidance planner**. **Find avoidance paths** runs four optimisers;
   every path is checked by the numerical twin and drawn in 3D (cyan = valid). Each path shows the dodge burn, the
@@ -296,6 +314,8 @@ The chat assistant on the Ground Station (button at the bottom right).
 - **Debris**: dead objects and fragments, for example pieces from a satellite break-up.
 - **Manoeuvre / burn**: firing a satellite's engine to change its orbit. **Δv** (delta-v) is the speed change, in m/s.
 - **RTN**: directions relative to the satellite: Radial (up/down), Transverse or in-track (forward/back), Normal (sideways).
+- **Practice copy**: a copy of a real close approach (or of a real satellite with an object you place) used to try
+  avoidance burns. Labelled PRACTICE COPY; it never changes live data or any spacecraft.
 - **SGP4**: the standard method for computing a satellite's position from its published orbit data.
 - **NORAD number**: a satellite's catalogue number (the ISS is 25544).
 - **PR-AUC**: a 0-1 score of how well a model ranks dangerous events above safe ones; higher is better.
@@ -312,3 +332,10 @@ The chat assistant on the Ground Station (button at the bottom right).
 - **LLUVIA says "unavailable"**: the AI keys are missing on the server, or all three providers are busy. Try again in a minute.
 - **Current Conjunctions is empty or shows an error**: the Space-Track login is not set on the server, or Space-Track is busy.
 - **Live Monitoring shows 0 objects**: the catalogue is still loading; wait a few seconds or press **Refresh catalogue**.
+- **Close approaches says no object comes within 50 km**: that is the real answer for the next 24 hours; nothing is
+  made up. Try another satellite (busy orbits such as Starlink or the ISS have more).
+- **Fuel used so far shows an error**: it needs the Space-Track login on the server; the history is read at most once a
+  day per satellite.
+- **Avoidance planner finds no path**: the warning time is too short for the burn limit (1 m/s). Start the practice
+  copy earlier (more minutes before the meeting).
+- **Digital Twin or Decision Center are empty**: no practice copy is loaded. Use **Plan avoidance** in the Simulator.

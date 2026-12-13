@@ -28,7 +28,7 @@ PROVENANCE = {
     "public_telemetry": "Values received directly from NASA's public ISSLive feed (ISS only, opt-in).",
     "historical_cdm": "ESA Kelvins conjunction data messages used to train and evaluate the risk models (2019 release).",
     "authorized_current_cdm": "Current public CDMs from Space-Track.org (class cdm_public, account required): TCA, miss distance, Pc and object names as published. Shown as received, never fed to the Kelvins-trained models; no covariance is included.",
-    "hypothetical_simulation": "Synthetic scenarios and digital-twin manoeuvre candidates. Never applied to real spacecraft.",
+    "hypothetical_simulation": "Practice copies (built from real orbit data) and digital-twin manoeuvre candidates. Never applied to real spacecraft.",
 }
 
 
@@ -73,7 +73,7 @@ DECLARATIONS = [
                          "debris_only": {"type": "boolean", "description": "only conjunctions involving debris (default true)"},
                          "limit": {"type": "integer", "description": "1-20, default 8"}})},
     {"name": "get_website_guide", "kind": "read",
-     "description": "The ORBIS user guide: how to use every page, panel, button and feature of both screens (Simulator and Ground Station), pairing, the assistant, scenarios, a glossary of terms and troubleshooting. Call it for ANY question about the website. Empty topic returns the overview, the getting-started steps and the list of topics.",
+     "description": "The ORBIS user guide: how to use every page, panel, button and feature of both screens (Simulator and Ground Station), pairing, the assistant, close approaches, the avoidance planner, fuel used, a glossary of terms and troubleshooting. Call it for ANY question about the website. Empty topic returns the overview, the getting-started steps and the list of topics.",
      "parameters": _obj({"topic": {"type": "string", "description": "a few words, e.g. 'pairing', 'run a prediction', 'digital twin', 'what is TCA', 'disconnected'"}})},
     {"name": "select_spacecraft", "kind": "action",
      "description": "Select a catalogued spacecraft on both laptops (live monitoring).",
