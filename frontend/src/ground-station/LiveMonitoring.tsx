@@ -1,3 +1,4 @@
+import { Note } from "./Note";
 import { WATCH_COLORS } from "../rendering/LiveLayer";
 import { useEffect, useMemo, useState } from "react";
 import { useMission, useMissionCommand } from "../providers/MissionProvider";
@@ -53,8 +54,8 @@ export function LiveMonitoring() {
           <button className="btn" disabled={live?.loading} onClick={() => act("LIVE_REFRESH")}>{live?.loading ? "Refreshing…" : "Refresh catalogue"}</button>
         </div>
         {msg && <p className="warn-text">{msg}</p>}
-        <p className="muted small">Live mode shows published orbital elements and positions ORBIS estimates from them with SGP4 on the UTC clock — the same samples on both laptops.
-          Hypothetical what-if manoeuvres are kept separate from live state. No collision probability or CDM is derived from this catalogue.</p>
+        <Note>Live mode shows published orbital elements and positions ORBIS estimates from them with SGP4 on the UTC clock — the same samples on both laptops.
+          Hypothetical what-if manoeuvres are kept separate from live state. No collision probability or CDM is derived from this catalogue.</Note>
       </section>
 
       <div className="cdm-grid">
@@ -67,7 +68,7 @@ export function LiveMonitoring() {
                 <div className="kpi"><span>Objects</span><b className="mono">{live.objects ?? 0}</b></div>
                 <div className="kpi"><span>Element freshness</span><b className="small">{Object.entries(live.freshness ?? {}).map(([k, v]) => `${v} ${k}`).join(" · ") || "—"}</b></div>
               </div>
-              <p className="muted small">{live.freshness_rule}. CelesTrak re-fetch at most every 2 h (cache 6 h; SATCAT 24 h){live.provider?.throttled_until ? " · provider is throttling — serving cached data" : ""}.</p>
+              <Note>{live.freshness_rule}. CelesTrak re-fetch at most every 2 h (cache 6 h; SATCAT 24 h){live.provider?.throttled_until ? " · provider is throttling — serving cached data" : ""}.</Note>
               <div className="constraints">{Object.entries(live.classes ?? {}).map(([k, v]) => <span key={k} className="chip" style={{ borderLeft: `4px solid ${colors[k] ?? "#999"}` }}>{k} {v}</span>)}
                 {live.debris_watch?.objects ? <span className="chip" style={{ borderLeft: `4px solid ${WATCH_COLORS.ELEVATED}` }} title={live.debris_watch.note}>debris watch {live.debris_watch.objects}</span> : null}</div>
               <table className="log-table"><thead><tr><th>Group</th><th>Records</th><th>Source</th><th>Age</th><th>Status</th></tr></thead>
@@ -146,7 +147,7 @@ function IssPanel() {
     <div className="iss-tel">
       <h3>ISS public telemetry <span className="tag">PUBLIC TELEMETRY · NASA ISSLIVE</span></h3>
       {!t ? <p className="muted small">No state received yet.</p>
-        : t.status === "disabled" ? <p className="muted small">Not enabled. NASA's ISSLive feed publishes no terms of use, so ORBIS connects only when the operator sets ORBIS_ISS_TELEMETRY_ENABLED=1. The ISS model then uses a nominal pose.</p>
+        : t.status === "disabled" ? <Note>Not enabled. NASA's ISSLive feed publishes no terms of use, so ORBIS connects only when the operator sets ORBIS_ISS_TELEMETRY_ENABLED=1. The ISS model then uses a nominal pose.</Note>
         : (
           <>
             <p className="small">Status: <b>{t.status}</b>{t.signal_age_s != null ? ` · station clock ${t.signal_age_s.toFixed(0)} s ago` : ""} · {t.detail}</p>
@@ -171,7 +172,7 @@ function LiveAnalytics() {
     <div className="cdm-grid">
       <section className="gs-panel">
         <h2>Nearest objects now</h2>
-        <p className="muted small">KD-tree over the shared SGP4 estimates, refreshed every second. Instantaneous separation — not a conjunction assessment.</p>
+        <Note>KD-tree over the shared SGP4 estimates, refreshed every second. Instantaneous separation — not a conjunction assessment.</Note>
         <table className="log-table"><thead><tr><th>Object</th><th>Class</th><th>Distance</th><th>Relative speed</th></tr></thead>
           <tbody>{near.map((o) => <tr key={o.norad_id}><td>{o.name} <span className="mono muted">{o.norad_id}</span></td><td>{o.class}</td>
             <td className="mono">{o.distance_km.toFixed(1)} km</td><td className="mono">{o.relative_speed_km_s.toFixed(2)} km/s</td></tr>)}</tbody></table>
@@ -230,8 +231,8 @@ function ConjunctionInspection() {
     <div className="cdm-grid">
       <section className="gs-panel">
         <h2>Conjunction inspection (2–4 objects)</h2>
-        <p className="muted small">Enter NORAD IDs, or Shift-click dots on the simulator. Pairwise SGP4 closest approach over the next 24 h,
-          shown on the simulator's “Conjunction inspection” camera. No covariance: miss distance only — no collision probability.</p>
+        <Note>Enter NORAD IDs, or Shift-click dots on the simulator. Pairwise SGP4 closest approach over the next 24 h,
+          shown on the simulator's “Conjunction inspection” camera. No covariance: miss distance only — no collision probability.</Note>
         <div className="panel-tools">
           <input placeholder="e.g. 20580, 19573, 14699" value={ids} onChange={(e) => setIds(e.target.value)} />
           <button className="btn primary" disabled={!!busy || parsed.length < 2} onClick={() => run("LIVE_INSPECT", { norad_ids: parsed.slice(0, 4) })}>Inspect</button>
@@ -245,14 +246,14 @@ function ConjunctionInspection() {
             <tbody>{ins.pairs.map((p) => <tr key={`${p.a}-${p.b}`}><td>{p.name_a} / {p.name_b}</td>
               <td className="mono" style={{ color: p.miss_km < 10 ? "#ff6b61" : undefined }}>{p.miss_km.toFixed(2)} km</td>
               <td className="mono">{t(p.tca_utc)}</td><td className="mono">{p.rel_speed_km_s.toFixed(2)} km/s</td><td className="mono">{p.current_distance_km.toFixed(0)} km</td></tr>)}</tbody></table>
-          <p className="muted small">{ins.method} · {ins.seconds.toFixed(2)} s · {ins.disclaimer}</p>
+          <Note>{ins.method} · {ins.seconds.toFixed(2)} s · {ins.disclaimer}</Note>
         </>)}
       </section>
       <section className="gs-panel">
         <h2>Hypothetical what-if <span className="pill">DIGITAL TWIN · NOT LIVE</span></h2>
-        <p className="muted small">For the closest inspected pair: both objects' current SGP4 states seed a DOP853 + J2 twin; SLSQP finds the smallest
+        <Note>For the closest inspected pair: both objects' current SGP4 states seed a DOP853 + J2 twin; SLSQP finds the smallest
           delta-v (first object, burn after the lead time) that reaches the separation target. If the twin already exceeds the target, no burn is proposed.
-          The twin is checked against SGP4 and flagged when it is not representative. No spacecraft is commanded.</p>
+          The twin is checked against SGP4 and flagged when it is not representative. No spacecraft is commanded.</Note>
         <div className="panel-tools">
           <label>Lead <input type="number" min={1} max={360} value={lead} onChange={(e) => setLead(Number(e.target.value))} style={{ width: 64 }} /> min</label>
           <label>Target <input type="number" min={0.5} max={100} step={0.5} value={target} onChange={(e) => setTarget(Number(e.target.value))} style={{ width: 64 }} /> km</label>
@@ -268,7 +269,7 @@ function ConjunctionInspection() {
             {wi.revised && <><dt>Twin miss after burn</dt><dd className="mono">{wi.revised.miss_km.toFixed(2)} km</dd></>}
           </dl>
           <ul className="small">{wi.constraints.map((c) => <li key={c.constraint} style={{ color: c.passed ? undefined : "#ff6b61" }}>{c.passed ? "✓" : "✗"} {c.constraint}: {c.detail}</li>)}</ul>
-          <p className="muted small">{wi.disclaimer} · {wi.seconds.toFixed(1)} s</p>
+          <Note>{wi.disclaimer} · {wi.seconds.toFixed(1)} s</Note>
         </>)}
         {msg && <p className="error small">{msg}</p>}
       </section>

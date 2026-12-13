@@ -1,3 +1,4 @@
+import { Note } from "./Note";
 import { useMemo, useState } from "react";
 import { useMission, useMissionCommand } from "../providers/MissionProvider";
 import { formatSimTime } from "../utils/format";
@@ -41,8 +42,8 @@ export function TwinIntelligence() {
     <>
       <section className="gs-panel">
         <h2>Manoeuvre optimisation (hypothetical)</h2>
-        <p className="muted small">Grid search, SLSQP, differential evolution and NSGA-II search burn time and Δv against the represented constraints. Objectives: |Δv| (not propellant), separation, orbital deviation |Δa|.
-          Every proposal is re-validated by the numerical twin and still needs operator approval.</p>
+        <Note>Grid search, SLSQP, differential evolution and NSGA-II search burn time and Δv against the represented constraints. Objectives: |Δv| (not propellant), separation, orbital deviation |Δa|.
+          Every proposal is re-validated by the numerical twin and still needs operator approval.</Note>
         <div className="panel-tools twin-form">
           {["|Δv|", "separation", "|Δa|"].map((n, i) => <label key={n}>TOPSIS weight {n}<input type="number" min={0} max={10} step={0.5} value={w[i]} onChange={(e) => setW((o) => o.map((x, j) => (j === i ? Number(e.target.value) : x)))} /></label>)}
           <button className="btn primary" disabled={!!busy || m.stale} onClick={() => act("opt", "OPTIMIZE_MANOEUVRE", { weights: w })}>{busy === "opt" ? "Optimising (~15 s)…" : "Run optimisers"}</button>
@@ -59,7 +60,7 @@ export function TwinIntelligence() {
             <tbody>{opt.proposals.map((p) => <tr key={p.method + (p.candidate_id ?? "")}><td className="mono">{p.method}</td><td className="mono">{formatSimTime(p.x[0])}</td>
               <td className="mono">{p.dv_m_s.toFixed(3)} m/s</td><td className="mono">{p.miss_km.toFixed(3)} km</td><td className="mono">{p.numerical_miss_km?.toFixed(3) ?? "—"} km</td>
               <td className="mono">{Math.abs(p.delta_a_km).toFixed(2)} km</td><td><span className={`chip chip-${p.validated_status === "validated" ? "pass" : "fail"}`}>{p.validated_status ?? "—"}</span> <span className="mono small">{p.candidate_id}</span></td></tr>)}</tbody></table>
-          <p className="muted small">{opt.disclaimer}</p>
+          <Note>{opt.disclaimer}</Note>
         </>)}
       </section>
 
@@ -75,7 +76,7 @@ export function TwinIntelligence() {
             <tbody>{cf.branches.map((b) => <tr key={b.branch_id} className={b.branch_id === s?.selected_branch ? "sel" : ""}><td>{b.label}</td><td className="mono">{b.delta_v_m_s.toFixed(3)} m/s</td>
               <td className="mono">{b.miss_km?.toFixed(3) ?? "—"} km</td><td className="mono">{b.tca_s != null ? formatSimTime(b.tca_s) : "—"}</td><td className="mono">{fmtPc(b.collision_probability)}</td>
               <td className="small">{b.status}</td><td><button className="btn" onClick={() => act("br", "SELECT_BRANCH", { branch_id: b.branch_id })}>{b.branch_id === s?.selected_branch ? "Shown on both laptops" : "Show"}</button></td></tr>)}</tbody></table>
-          <p className="muted small">{cf.assumptions} Original state {cf.original_state_ref.fingerprint} is never modified.</p>
+          <Note>{cf.assumptions} Original state {cf.original_state_ref.fingerprint} is never modified.</Note>
         </>)}
       </section>
 
@@ -89,7 +90,7 @@ export function TwinIntelligence() {
             <table className="log-table"><thead><tr><th>Object</th><th>Approach time</th><th>Distance</th><th>Note</th></tr></thead>
               <tbody>{r.events.map((e, i) => <tr key={i}><td className="mono">{e.object_id}</td><td className="mono">{formatSimTime(e.tca_s)}</td><td className="mono">{e.miss_km.toFixed(3)} km</td>
                 <td className="small muted">{e.planted ? "planted test object" : "random synthetic object"}</td></tr>)}</tbody></table>
-            <p className="muted small">{r.population} synthetic objects · {r.method} · step {r.step_s} s · search radius {r.search_radius_km.toFixed(0)} km · report &lt; {r.report_threshold_km} km · {r.seconds.toFixed(2)} s. {r.assumptions}</p>
+            <Note>{r.population} synthetic objects · {r.method} · step {r.step_s} s · search radius {r.search_radius_km.toFixed(0)} km · report &lt; {r.report_threshold_km} km · {r.seconds.toFixed(2)} s. {r.assumptions}</Note>
           </div>))}
         {scr && <p className="warn-text small">{scr.label}</p>}
       </section>

@@ -43,16 +43,19 @@ b.ok { color: #15803d; } b.bad { color: #b42318; } b.warn { color: #b45309; }
 .empty p { color: #4b5563; font-size: 13.5px; line-height: 1.55; }
 .range-chart { width: 100%; }
 .log-table, .kv-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-.log-table th, .log-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #f0f1f5; vertical-align: top; }
+/* Real table look: every cell bordered, bold tinted header row. */
+.log-table { border: 1px solid #d5d9e2; }
+.log-table th, .log-table td { text-align: left; padding: 6px 8px; border: 1px solid #e3e6ec; vertical-align: top; }
 /* Headers stick only inside their own scroll box: a page-level offset depends on the top bar's height, which wraps. */
-.log-table th { font-size: 11px; color: #6b7280; font-weight: 600; background: #fff; white-space: nowrap; }
-.cdm-list .log-table th, .table-scroll .log-table th { position: sticky; top: 0; z-index: 1; box-shadow: inset 0 -1px #e3e6ec; }
+.log-table th { font-size: 11.5px; color: var(--navy); font-weight: 700; background: #eef0f6; white-space: nowrap; }
+.log-table tbody tr:nth-child(even) td { background: #fafbfd; }
+.cdm-list .log-table th, .table-scroll .log-table th { position: sticky; top: 0; z-index: 1; box-shadow: inset 0 -1px #c9cedb; }
 .table-scroll { max-height: 68vh; overflow: auto; }
 .log-table td.mono { white-space: nowrap; }
 .kind { font-size: 10.5px; font-weight: 700; letter-spacing: .03em; padding: 2px 6px; border-radius: 4px; background: #eef0f4; white-space: nowrap; }
 .kind.k-command { background: #fee4e2; color: #b42318; } .kind.k-conjunction { background: #fef3c7; color: #92400e; }
 .kind.k-scenario, .kind.k-simulation { background: var(--lavender); color: var(--purple); } .kind.k-client { background: #e0f2fe; color: #075985; }
-.settings { display: grid; gap: 16px; } .kv-table th { text-align: left; width: 260px; color: #6b7280; font-weight: 500; padding: 6px 8px; border-bottom: 1px solid #f0f1f5; } .kv-table td { padding: 6px 8px; border-bottom: 1px solid #f0f1f5; }
+.settings { display: grid; gap: 16px; } .kv-table { border: 1px solid #d5d9e2; } .kv-table th { text-align: left; width: 260px; color: var(--navy); font-weight: 700; background: #eef0f6; padding: 6px 8px; border: 1px solid #e3e6ec; } .kv-table td { padding: 6px 8px; border: 1px solid #e3e6ec; }
 .policy { margin: 6px 0 0; padding-left: 18px; line-height: 1.7; font-size: 13.5px; }
 @media (max-width: 1200px) { .ov-main, .ov-lower { grid-template-columns: 1fr; } }
 
@@ -65,7 +68,7 @@ b.ok { color: #15803d; } b.bad { color: #b42318; } b.warn { color: #b45309; }
 .pc-chart { width: 100%; max-width: 640px; height: auto; display: block; }
 .pc-chart text { font-size: 10px; fill: #6b7280; font-family: ui-monospace, Consolas, monospace; }
 .cdm-list { max-height: 560px; overflow: auto; }
-.log-table tr.sel td { background: #f6f3fc; }
+.log-table tr.sel td, .log-table tbody tr.sel:nth-child(even) td { background: #f1ecfb; }
 .banner { background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 10px 14px; margin: 0; }
 .pred-top { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 16px; }
 .hero-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 10px 0; }
@@ -155,3 +158,11 @@ b.ok { color: #15803d; } b.bad { color: #b42318; } b.warn { color: #b45309; }
 .rec-outcome { display: inline-block; font-size: 1.5rem; margin: .35rem 0; padding: .2rem .7rem; }
 .conf { padding: 0 .4rem; border-radius: 3px; } .conf-high { background: #e3f4e8; color: #1d6b37; } .conf-medium { background: #fdf0d8; color: #8a5a00; } .conf-low { background: #fbe3e3; color: #9b1c1c; }
 .rec-hist { margin: 0; } .rec-thr { stroke: #e05252; stroke-dasharray: 4 3; } .rec-line { stroke: #6fb3ff; stroke-width: 1.5; } .rec-dot { fill: #6fb3ff; }
+
+/* Collapsible detail under a visual summary */
+details.more { margin-top: 12px; } details.more > summary { cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--purple); margin-bottom: 8px; }
+.analytics h2 { font-size: 14px; margin: 12px 0 4px; }
+details.note { margin: 6px 0; } details.note > summary { cursor: pointer; font-size: 12px; color: #6b7280; list-style: none; width: fit-content; }
+details.note > summary::-webkit-details-marker { display: none; } details.note > summary:hover { color: var(--purple); }
+details.note[open] > div { margin-top: 4px; line-height: 1.5; max-width: 900px; }
+.chart-title { font-size: 13px; font-weight: 600; margin: 8px 0 2px; }

@@ -1,3 +1,4 @@
+import { Note } from "./Note";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, type CdmEventRow, type Prediction } from "./api";
@@ -80,7 +81,7 @@ export function PredictionPage() {
                 <div><span>Calibrated P(dangerous)</span><b className="mono">{sel.danger_probability_calibrated.toFixed(2)}</b></div>
                 <div><span>Flag at validation threshold {sel.threshold.toFixed(2)}</span><b className={sel.flag_dangerous ? "bad" : "ok"}>{sel.flag_dangerous ? "Dangerous — assess" : "Below threshold"}</b></div>
               </div>
-              <p className="muted small">{res.n_eligible_cdms} of {res.n_total_cdms} CDMs were available ≥ {res.horizon_days} days before TCA; the rest were excluded. P(dangerous) is the calibrated probability that the <i>final reported risk</i> will be ≥ 1e-6 — it is not a collision probability. Decisions are made in the Decision Center (Phase 06).</p>
+              <Note>{res.n_eligible_cdms} of {res.n_total_cdms} CDMs were available ≥ {res.horizon_days} days before TCA; the rest were excluded. P(dangerous) is the calibrated probability that the <i>final reported risk</i> will be ≥ 1e-6 — it is not a collision probability. Decisions are made in the Decision Center (Phase 06).</Note>
             </section>
             <section className="gs-panel retro">
               <h2>Retrospective reference</h2>
@@ -106,7 +107,7 @@ export function PredictionPage() {
             <h2>Why — feature contributions</h2>
             {res.explanation ? (
               <>
-                <p className="muted small">Exact TreeSHAP contributions of the deployed XGBoost regressor (target: {res.explanation.target}; base value {res.explanation.bias.toFixed(2)}). Contributions explain the model, not physical causation.</p>
+                <Note>Exact TreeSHAP contributions of the deployed XGBoost regressor (target: {res.explanation.target}; base value {res.explanation.bias.toFixed(2)}). Contributions explain the model, not physical causation.</Note>
                 <ShapBars e={res.explanation} />
               </>
             ) : <p className="muted small">The deployed model ({res.selected_model}) is not tree-based, so TreeSHAP is not available. The X-ray scan above shows the GRU's attributions instead.</p>}
@@ -160,7 +161,7 @@ function RecommendationCard({ res }: { res: Prediction }) {
           <figcaption className="muted small">Risk history: reported log10 risk of the {t.length} eligible CDMs, {x0.toFixed(1)} → {x1.toFixed(1)} days before closest approach; dashed line = 1e-6.</figcaption>
         </figure>
       </div>
-      <p className="muted small">{r.note}</p>
+      <Note>{r.note}</Note>
     </section>
   );
 }

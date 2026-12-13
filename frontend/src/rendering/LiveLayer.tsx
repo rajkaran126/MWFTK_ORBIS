@@ -1,4 +1,4 @@
-import { selection } from "../simulation/catalogue";
+import { classColor, DEBRIS_COLOR, selection, vector } from "../simulation/catalogue";
 import { CatalogueOverlay, InspectionPaths } from "./CatalogueOverlay";
 import { MarkerMotion } from "../simulation/display";
 // Live-monitoring layer for the Space Simulator (God's Eye View integration).
@@ -81,7 +81,7 @@ export function LiveLayer({ mission, root, scaleRef, layer, mode }: {
     const col = points.geometry.getAttribute("color") as THREE.BufferAttribute;
     const c = new THREE.Color();
     entries.forEach((e, i) => {
-      c.set(e.class === "debris" ? "#ff505d" : i === selIdx ? "#ffffff" : inspected.has(e.norad_id) ? "#ff4fd8" : flagged.has(e.norad_id) ? "#ff3b30" : colors[e.class] ?? "#9aa3b8");
+      c.set(e.class === "debris" ? DEBRIS_COLOR : i === selIdx ? "#ffffff" : inspected.has(e.norad_id) ? "#ff4fd8" : flagged.has(e.norad_id) ? "#ff3b30" : colors[e.class] ?? "#9aa3b8");
       if (e.freshness === "stale" && i !== selIdx) c.multiplyScalar(0.45);
       col.setXYZ(i, c.r, c.g, c.b);
     });
@@ -116,11 +116,9 @@ export function LiveLayer({ mission, root, scaleRef, layer, mode }: {
       <primitive object={points} />
       <CatalogueOverlay layer={layer} mode={mode} root={root} mission={mission} points={points} index={index} />
       <InspectionPaths mission={mission} index={index} mode={mode} root={root} />
-      {selIdx>=0 && !debris && !multi && <>
-        <OrbitRing mission={mission} root={root} />
-
-      </>}
-      {selIdx>=0 && !debris && !multi && <LocalArc key={String(selected)} selState={selState} />}
+      <DebrisOrbits mission={mission} />
+      {selIdx>=0 && !multi && <OrbitRing mission={mission} root={root} color={classColor(ms.session?.live, selEntry?.class)} />}
+      {selIdx>=0 && !multi && <LocalArc key={String(selected)} selState={selState} debris={debris} color={classColor(ms.session?.live, selEntry?.class)} />}
       {selIdx>=0 && !debris && <GroundTrack key={"foot-"+selected} mission={mission} selState={selState} multi={multi} />}
       <InspectLayer mission={mission} mode={mode} />
       <ClickSelect mode={mode} mission={mission} root={root} positions={() => points.geometry.getAttribute("position") as THREE.BufferAttribute} />
@@ -132,6 +130,46 @@ export function LiveLayer({ mission, root, scaleRef, layer, mode }: {
       })}
     </group>
   );
+}
+
+/** Switch for the all-debris orbit layer (the legend's checkbox). On by default. */
+export const debrisOrbits = { on: true };
+export function setDebrisOrbits(on: boolean) { debrisOrbits.on = on; dispatchEvent(new CustomEvent("orbis:debris-orbits", { detail: on })); }
+
+/** One orbit for every debris object: two-body from its current SGP4 state, refreshed every 30 s (display only, one draw call). */
+function DebrisOrbits({ mission }: { mission: MutableRefObject<MissionState> }) {
+  const SEG = 48;
+  const lines = useMemo(() => {
+    const l = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: DEBRIS_COLOR, transparent: true, opacity: 0.12, depthWrite: false }));
+    l.frustumCulled = false;
+    return l;
+  }, []);
+  const last = useRef({ at: -Infinity, version: "" });
+  useEffect(() => {
+    const f = () => { lines.visible = debrisOrbits.on; };
+    f(); addEventListener("orbis:debris-orbits", f);
+    return () => { removeEventListener("orbis:debris-orbits", f); lines.geometry.dispose(); lines.material.dispose(); };
+  }, [lines]);
+  useFrame(() => {
+    const m = mission.current, live = m.session?.live, p = m.live?.payload;
+    if (!lines.visible || !live?.entries || !p || p.catalogue_version !== live.catalogue_version) return;
+    if (last.current.version === p.catalogue_version && performance.now() - last.current.at < 30000) return;
+    last.current = { at: performance.now(), version: p.catalogue_version };
+    const out: number[] = [];
+    live.entries.forEach((e, i) => {
+      const rate = e.element_set.mean_motion_rev_day, r = vector(p.r_km, i), v = vector(p.v_km_s, i);
+      if (e.class !== "debris" || !(rate > 0) || !r || !v) return;
+      const period = 86400 / rate;
+      let a = eciToScene(r);
+      for (let k = 1; k <= SEG; k++) {
+        const b = eciToScene(propagate(r, v, (k * period) / SEG)[0]);
+        out.push(a[0], a[1], a[2], b[0], b[1], b[2]); a = b;
+      }
+    });
+    lines.geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(out), 3));
+    lines.geometry.computeBoundingSphere();
+  });
+  return <primitive object={lines} />;
 }
 
 function SelectedModel({ mission, i, entry, root, points, active, scaleRef }: {

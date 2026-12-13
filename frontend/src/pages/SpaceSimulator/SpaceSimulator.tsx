@@ -1,4 +1,5 @@
-import { WATCH_COLORS } from "../../rendering/LiveLayer";
+import { debrisOrbits, setDebrisOrbits, WATCH_COLORS } from "../../rendering/LiveLayer";
+import { classColor } from "../../simulation/catalogue";
 import { ContextPanel, ScenarioContext } from "./ContextPanel";
 import type { InspectPair } from "../../types/mission";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -205,7 +206,8 @@ function LiveHud() {
       <div className="mono small">{utc ? `${utc.toISOString().slice(0, 19).replace("T", " ")} UTC` : "waiting for live state…"} · catalogue {live?.catalogue_version ?? "—"} · {live?.objects ?? 0} objects</div>
       <div className="live-legend" aria-label="Marker legend">
         {Object.entries(live?.classes ?? {}).map(([k, n]) => (
-          <span key={k}><i style={{ background: k === "debris" ? "#ff5365" : live?.class_colors?.[k] ?? "#999" }} />{CLASS_NAMES[k] ?? k} {n}</span>))}
+          <span key={k}><i style={{ background: classColor(live, k) }} />{CLASS_NAMES[k] ?? k} <b>{n}</b></span>))}
+        <label className="legend-switch"><input type="checkbox" defaultChecked={debrisOrbits.on} onChange={(e) => setDebrisOrbits(e.target.checked)} /> Show every debris orbit</label>
       </div>
       <div className="small muted-hud">Each dot is one real object from the public CelesTrak catalogue at its SGP4-estimated position. Dots are symbols with a fixed on-screen size;
         the selected object is drawn as its model. Dots behind the Earth are hidden and cannot be picked.</div>

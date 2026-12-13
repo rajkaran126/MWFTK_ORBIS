@@ -28,18 +28,18 @@ function liveGmst(m: MissionState): number {
 }
 
 /** Orbit ring of the selection: segments hidden by the Earth (seen from the camera) are dimmed; direction chevrons. */
-export function OrbitRing({ mission, root }: { mission: MutableRefObject<MissionState>; root: MutableRefObject<THREE.Group | null> }) {
+export function OrbitRing({ mission, root, color = "#ffe457" }: { color?: string; mission: MutableRefObject<MissionState>; root: MutableRefObject<THREE.Group | null> }) {
   const track = mission.current.session?.live?.track ?? [];
   const pts = useMemo(() => track.map((p) => new THREE.Vector3(...eciToScene(p as Vec3))), [track]);
   // chevrons at uniform orbital-time steps (track samples are uniform in time): small cones pointing along the motion
   const chev = useMemo(() => {
     const step = 12, n = Math.max(0, Math.floor((pts.length - 1) / step));
-    const m = new THREE.InstancedMesh(new THREE.ConeGeometry(0.32, 1, 3), new THREE.MeshBasicMaterial({ color: "#ffe457", transparent: true, opacity: 0.8 }), Math.max(1, n));
+    const m = new THREE.InstancedMesh(new THREE.ConeGeometry(0.32, 1, 3), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8 }), Math.max(1, n));
     m.count = n;
     m.userData = { step, n };
     m.frustumCulled = false;
     return m;
-  }, [pts]);
+  }, [pts, color]);
   const last = useRef(0);
   const _c = useMemo(() => new THREE.Vector3(), []);
   useFrame(({ camera }) => {
@@ -175,16 +175,16 @@ export function ProximityLines({ mission, selState, positions, index }: {
 /** Local orbit arc through the satellite's CURRENT position: its own state propagated +-10 min (two-body), sampled
  *  densely near the satellite (quadratic spacing) and drawn relative to it, so the path passes exactly through the model.
  *  The coarse full-orbit ring (server track, ~180 chords, up to ~1 km sag) is hidden while the camera is near. */
-export function LocalArc({ selState, debris = false }: { debris?: boolean; selState: () => { r: Vec3; v: Vec3 } | null }) {
+export function LocalArc({ selState, debris = false, color }: { debris?: boolean; color?: string; selState: () => { r: Vec3; v: Vec3 } | null }) {
   const N = debris ? 32 : 201, SPAN = debris ? 90 : 150;
   const g = useRef<THREE.Group>(null);
   const line = useMemo(() => {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(N * 3), 3).setUsage(THREE.DynamicDrawUsage));
-    const l = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: debris ? "#ff485b" : "#ffe457", transparent: true, opacity: 0.9 }));
+    const l = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: color ?? (debris ? "#ff485b" : "#ffe457"), transparent: true, opacity: 0.9 }));
     l.frustumCulled = false;
     return l;
-  }, [debris, N]);
+  }, [debris, N, color]);
   useFrame(({camera}) => {
     const st = selState();
     if (!g.current) return;

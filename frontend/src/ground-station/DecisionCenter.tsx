@@ -1,3 +1,4 @@
+import { Note } from "./Note";
 import { Fragment, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMission, useMissionCommand } from "../providers/MissionProvider";
@@ -109,9 +110,9 @@ export function DecisionCenter() {
               : !full ? <p className="muted small">Loading the full prediction (kept in server memory, most recent 50)…</p>
               : full.explanation ? (
                 <>
-                  <p className="muted small">Exact TreeSHAP contributions of the {full.explanation.explains_model} risk-value model ({full.explanation.target}; base value {full.explanation.bias.toFixed(2)}).
+                  <Note>Exact TreeSHAP contributions of the {full.explanation.explains_model} risk-value model ({full.explanation.target}; base value {full.explanation.bias.toFixed(2)}).
                     Feature kinds: <b>engineered from eligible CDMs</b> = transformed raw CDM fields; <b>learned GRU embedding</b> = learned representation.
-                    Reliability: test PR-AUC {sel?.test_pr_auc.toFixed(3)}, {sel?.calibration_method} calibration. SHAP explains the model — it does not establish physical causation.</p>
+                    Reliability: test PR-AUC {sel?.test_pr_auc.toFixed(3)}, {sel?.calibration_method} calibration. SHAP explains the model — it does not establish physical causation.</Note>
                   <ShapBars e={full.explanation} />
                 </>)
               : <p className="muted small">The selected model ({full.selected_model}) is not tree-based, so TreeSHAP is not available; see the X-ray scan on the AI Risk Prediction page for GRU attributions.</p>}

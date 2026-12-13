@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { colorFor, completeTrack, mapPoint, nearby, selection } from "../simulation/catalogue";
+import { classColor, colorFor, completeTrack, DEBRIS_COLOR, mapPoint, nearby, selection } from "../simulation/catalogue";
 import type { LiveMeta, LiveStatePayload } from "../types/mission";
 
 const live = { available:true, catalogue_version:"a", selected:1,
@@ -15,7 +15,10 @@ describe("catalogue selection",()=>{
     expect(completeTrack(live,sample,0)).toHaveLength(361);
     expect(completeTrack(live,sample,2)).toEqual([]);
     expect(selection({...live,inspect:null})).toEqual([1]);
-    expect(colorFor(0,true)).toBe("#ff626b");
+    expect(colorFor(0,true)).toBe(DEBRIS_COLOR);
+    // a selected object's orbit uses its legend colour
+    expect(classColor({class_colors:{nav:"#5fe3c0"}} as unknown as LiveMeta,"nav")).toBe("#5fe3c0");
+    expect(classColor(live,"debris")).toBe(DEBRIS_COLOR);
   });
   it("sorts 3D neighbours and omits unavailable or mismatched samples",()=>{
     expect(nearby(live,sample,1).map(x=>x.distance)).toEqual([1,5]);

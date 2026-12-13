@@ -10,7 +10,7 @@ import { useReadiness } from "../hooks/useReadiness";
 type Split = { regression: Record<string, number>; classification: any; reliability: { mean_predicted: number; observed_rate: number; count: number }[] };
 interface Card { horizon_days: number; selected_model: string; regression_model?: string; coverage: any; excluded_no_eligible_cdm: number; results: Record<string, { val: Split; test: Split; calibration: any }> }
 const NAMES: Record<string, string> = { B0: "B0 latest CDM", B1: "B1 XGBoost", B2: "B2 GRU", H: "H hybrid", B3: "B3 LSTM", RF: "RF random forest", LR: "LR logistic" };
-const COLORS: Record<string, string> = { B0: "#9aa3b5", B1: "#3977c8", B2: "#00a888", H: "#7952cc" };
+const COLORS: Record<string, string> = { B0: "#9aa3b5", B1: "#3977c8", B2: "#00a888", H: "#7952cc", B3: "#e07a3f", RF: "#d4558f", LR: "#8a7a3c" };
 const f = (x: number | undefined, d = 3) => (x === undefined || x === null || Number.isNaN(x) ? "n/a" : x.toFixed(d));
 
 /** Measured model performance only — every number comes from the saved model cards of an actual training run. */
@@ -37,6 +37,16 @@ export function Analytics() {
     ...Object.entries(card.results).map(([n, r]) => ({ x: r.test.reliability.map((b) => b.mean_predicted), y: r.test.reliability.map((b) => b.observed_rate),
       text: r.test.reliability.map((b) => `n=${b.count}`), mode: "lines+markers", name: NAMES[n], line: { color: COLORS[n] } })),
   ] : [], [card]);
+  // Headline comparison: the four detection scores per model, deployed model marked.
+  const cmpData = useMemo(() => card ? Object.entries(card.results).map(([n, r]) => {
+    const c = r.test.classification, ys = [c.pr_auc, c.recall, c.precision, c.f2];
+    return { type: "bar", orientation: "v", name: NAMES[n] + (n === card.selected_model ? " ★ deployed" : ""), x: ["PR-AUC", "Recall", "Precision", "F2"], y: ys,
+      text: ys.map((v: number) => f(v, 2)), textposition: "outside", cliponaxis: false, marker: { color: COLORS[n] ?? "#b8bfcc", line: { color: n === card.selected_model ? "#1d1f3a" : "rgba(0,0,0,0)", width: 2 } },
+      hovertemplate: `${NAMES[n]}<br>%{x}: %{y:.3f}<extra></extra>` };
+  }) : [], [card]);
+  const missData = useMemo(() => card ? [{ type: "bar", orientation: "h", y: Object.keys(card.results).map((n) => NAMES[n]),
+    x: Object.values(card.results).map((r) => r.test.classification.missed_dangerous_events), text: Object.values(card.results).map((r) => `${r.test.classification.missed_dangerous_events} / ${r.test.classification.positives}`),
+    textposition: "outside", cliponaxis: false, marker: { color: Object.keys(card.results).map((n) => COLORS[n] ?? "#b8bfcc") }, hovertemplate: "%{y}: %{text} missed<extra></extra>" }] : [], [card]);
   const hzData = useMemo(() => cards.length > 1 ? Object.keys(NAMES).map((n) => {
     const pts = [...cards].sort((a, b) => b.horizon_days - a.horizon_days).filter((c) => c.results[n]);
     return { x: pts.map((c) => c.horizon_days), y: pts.map((c) => c.results[n].test.classification.pr_auc), name: NAMES[n], mode: "lines+markers", line: { color: COLORS[n] },
@@ -59,7 +69,20 @@ export function Analytics() {
         {err && <p className="warn-text">{err}</p>}
         {card && (
           <>
-            <p className="muted small">Held-out test events: {card.coverage.test.events_eligible} ({card.results.B0.test.classification.positives} dangerous). Excluded for having no CDM ≥ {card.horizon_days} d before TCA: {card.excluded_no_eligible_cdm}. Deployed: alarm <b>{NAMES[card.selected_model]}</b>, risk value <b>{NAMES[card.regression_model ?? card.selected_model]}</b>. Regression in log10 risk with values clipped at −6.001.</p>
+            <div className="kpis">
+              <div className="kpi"><span>Held-out test events</span><b>{card.coverage.test.events_eligible}</b><small>{card.results.B0.test.classification.positives} dangerous</small></div>
+              <div className="kpi"><span>Deployed alarm model</span><b>{NAMES[card.selected_model]}</b><small>risk value: {NAMES[card.regression_model ?? card.selected_model]}</small></div>
+              <div className="kpi"><span>PR-AUC (deployed)</span><b>{f(card.results[card.selected_model]?.test.classification.pr_auc, 2)}</b><small>baseline B0: {f(card.results.B0?.test.classification.pr_auc, 2)}</small></div>
+              <div className="kpi"><span>Dangerous events missed</span><b>{card.results[card.selected_model]?.test.classification.missed_dangerous_events} / {card.results[card.selected_model]?.test.classification.positives}</b><small>by the deployed model</small></div>
+            </div>
+            <div className="ov-lower">
+              <div><h2>Detection scores by model (higher is better)</h2>
+                <Plot data={cmpData} label="Detection scores by model" height={300} layout={{ barmode: "group", yaxis: { range: [0, 1.12], title: { text: "Score (0–1)" } }, legend: { orientation: "h", y: 1.18 } }} /></div>
+              <div><h2>Dangerous events missed (lower is better)</h2>
+                <Plot data={missData} label="Dangerous events missed by model" height={300} layout={{ showlegend: false, margin: { l: 130, r: 40, t: 10, b: 36 }, xaxis: { title: { text: "Missed dangerous events" }, rangemode: "tozero" }, yaxis: { autorange: "reversed" } }} /></div>
+            </div>
+            <details className="more"><summary>Show full metrics table</summary>
+            <p className="muted small">Excluded for having no CDM ≥ {card.horizon_days} d before TCA: {card.excluded_no_eligible_cdm}. Regression in log10 risk with values clipped at −6.001.</p>
             <table className="log-table">
               <thead><tr><th>Model</th><th>MAE</th><th>RMSE</th><th>MAE dangerous</th><th>PR-AUC [95% CI]</th><th>val PR-AUC</th><th>Precision</th><th>Recall</th><th>F2</th><th>Missed dangerous</th><th>FP proxy</th><th>Brier</th></tr></thead>
               <tbody>{Object.entries(card.results).map(([n, r]) => { const c = r.test.classification, g = r.test.regression; return (
@@ -71,6 +94,7 @@ export function Analytics() {
                 </tr>); })}</tbody>
             </table>
             <p className="muted small">"FP proxy" counts events flagged dangerous whose final risk was below 1e-6 — a proxy for unnecessary assessments on this dataset, not real manoeuvres or propellant. Overlapping confidence intervals mean differences are not conclusive.</p>
+            </details>
           </>
         )}
       </section>

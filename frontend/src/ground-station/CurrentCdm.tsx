@@ -1,3 +1,4 @@
+import { Note } from "./Note";
 import { useEffect, useState } from "react";
 import { api } from "./api";
 
@@ -42,7 +43,7 @@ function DebrisWatch({ d }: { d: Debris }) {
               <td className="mono">{c.pc_trend == null ? "—" : `${c.pc_trend >= 1 ? "↑" : "↓"} ${c.pc_trend.toFixed(1)}×`}</td></tr>)}</tbody></table>
         </div>
       </div>
-      <p className="muted small">Tiers: HIGH if Pc ≥ {d.rule.high_pc.toExponential(0)}, or ≥ {d.rule.elevated_pc.toExponential(0)} and rising ≥ {d.rule.rise_factor}× across updates; ELEVATED if Pc ≥ {d.rule.elevated_pc.toExponential(0)}. {d.rule.note}</p>
+      <Note>Tiers: HIGH if Pc ≥ {d.rule.high_pc.toExponential(0)}, or ≥ {d.rule.elevated_pc.toExponential(0)} and rising ≥ {d.rule.rise_factor}× across updates; ELEVATED if Pc ≥ {d.rule.elevated_pc.toExponential(0)}. {d.rule.note}</Note>
     </section>
   );
 }
@@ -85,7 +86,7 @@ export function CurrentCdm() {
             </tbody>
           </table>
         </section>
-        {e && <section className="gs-panel"><EventDetail e={e} /><p className="muted small">{d.notes.min_rng}. {d.notes.pc}.</p></section>}
+        {e && <section className="gs-panel"><EventDetail e={e} /><Note>{d.notes.min_rng}. {d.notes.pc}.</Note></section>}
       </div>
     </div>
   );

@@ -2,7 +2,12 @@ import type { LiveMeta, LiveStatePayload, Vec3 } from "../types/mission";
 import { propagate } from "./orbit";
 
 export const palette = ["#ffe356", "#52e5ff", "#ff92ce", "#90ff99"];
-export const colorFor = (rank: number, debris: boolean) => debris ? "#ff626b" : palette[rank] ?? "#d4c3ff";
+/** One debris red everywhere: legend dot, marker and orbit. */
+export const DEBRIS_COLOR = "#ff5365";
+export const colorFor = (rank: number, debris: boolean) => debris ? DEBRIS_COLOR : palette[rank] ?? "#d4c3ff";
+/** The legend colour of a catalogue class: a single selected object's orbit is drawn in it. */
+export const classColor = (live: LiveMeta | null | undefined, cls: string | undefined) =>
+  cls === "debris" ? DEBRIS_COLOR : (cls && live?.class_colors?.[cls]) || "#d4c3ff";
 
 export function selection(live?: LiveMeta | null) {
   if (live?.inspect?.norad_ids.length) return live.inspect.norad_ids;

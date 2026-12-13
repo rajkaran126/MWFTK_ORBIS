@@ -1,3 +1,4 @@
+import { Note } from "./Note";
 import { useState } from "react";
 import { useMission, useMissionCommand } from "../providers/MissionProvider";
 import type { Candidate } from "../types/mission";
@@ -88,8 +89,8 @@ export function DigitalTwin() {
 
       <section className="gs-panel">
         <h2>Candidate manoeuvre</h2>
-        <p className="muted small">Burn time is simulation time (s since epoch; now {formatSimTime(now)}). Delta-v is in the primary's RTN frame at burn time:
-          R radial, T in-track, N orbit-normal. The server clones the state, applies the delta-v, propagates numerically (SciPy DOP853) and validates.</p>
+        <Note>Burn time is simulation time (s since epoch; now {formatSimTime(now)}). Delta-v is in the primary's RTN frame at burn time:
+          R radial, T in-track, N orbit-normal. The server clones the state, applies the delta-v, propagates numerically (SciPy DOP853) and validates.</Note>
         <div className="panel-tools twin-form">
           <label>Burn at (s)<input type="number" value={burn} placeholder={String(Math.round(now + 120))} onChange={(e) => setBurn(e.target.value)} /></label>
           {(["R", "T", "N"] as const).map((ax, i) => (
@@ -123,7 +124,7 @@ export function DigitalTwin() {
           <div className="constraints">{c.constraints.map((k) => (
             <span key={k.constraint} className={`chip chip-${k.passed ? "pass" : "fail"}`} title={`${k.detail} value ${JSON.stringify(k.value)} · limit ${JSON.stringify(k.limit)}`}>
               {k.passed ? "✓" : "✗"} {k.constraint.replace(/_/g, " ")}: {typeof k.value === "number" ? k.value : JSON.stringify(k.value)}</span>))}</div>
-          <p className="muted small">{c.validation.map((v) => v.detail).join(" ")} {c.propagation} {c.validation_scope}</p>
+          <Note>{c.validation.map((v) => v.detail).join(" ")} {c.propagation} {c.validation_scope}</Note>
           {c.status_detail && <p className="small">{c.status_detail}</p>}
           {c.status === "validated" && (approving === c.candidate_id ? (
             <div className="approve-box">
@@ -153,7 +154,7 @@ export function DigitalTwin() {
                 <td className="mono">{m.delta_v_m_s.toFixed(3)} m/s</td><td className="mono">{m.miss_before_km.toFixed(3)} km</td>
                 <td className="mono">{m.miss_after_km.toFixed(3)} km</td><td className="mono">{m.predicted_miss_km.toFixed(3)} km</td>
                 <td className="mono">{fmtPc(m.collision_probability_after)}</td></tr>))}</tbody></table>)}
-        <p className="muted small">Simulated execution only. Increased geometric separation does not by itself guarantee operational safety.</p>
+        <Note>Simulated execution only. Increased geometric separation does not by itself guarantee operational safety.</Note>
       </section>
     </div>
   );

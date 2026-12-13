@@ -6,7 +6,7 @@ import { eciToScene } from "../simulation/orbit";
 import { liveObjectState } from "./LiveLayer";
 import type { LiveMeta, MissionState, Vec3 } from "../types/mission";
 
-import { colorFor, completeTrack, selection } from "../simulation/catalogue";
+import { classColor, colorFor, completeTrack, selection } from "../simulation/catalogue";
 const earthRadius = 6.378137;
 
 // Far from Earth (MMS: ~170,000 km) a 32-bit vertex only resolves ~15 m, so paths drawn in Earth-centred coordinates
@@ -27,10 +27,12 @@ export function InspectionPaths({ mission, index, mode, root }: {
   const paths = useMemo(() => selection(live).map((id,i) => {
     const idx = index.get(id) ?? -1;
     const debris = live?.entries?.[idx]?.class === "debris";
-    const track = live && !debris ? completeTrack(live,mission.current.live?.payload,idx) : [];
+    const track = live ? completeTrack(live,mission.current.live?.payload,idx) : [];
     const pair = live?.inspect?.pairs[0];
     const arc = pair?.a === id ? pair.arc_a : pair?.b === id ? pair.arc_b : undefined;
-    return { id, color:colorFor(i,debris), pts:track.map(p => rel(eciToScene(p))), arc:debris ? undefined : arc?.map(p => rel(eciToScene(p))) };
+    // one object: its legend colour; 2-4 compared objects keep distinct colours so the paths can be told apart
+    const color = live?.inspect?.norad_ids.length ? colorFor(i,debris) : classColor(live,live?.entries?.[idx]?.class);
+    return { id, color, pts:track.map(p => rel(eciToScene(p))), arc:arc?.map(p => rel(eciToScene(p))) };
   }),[live, index, ready, mission, anchor]); // eslint-disable-line react-hooks/exhaustive-deps
   return <group position={anchor}>{paths.map(({id,color,pts,arc}) => <group key={id}>
     {pts.length>1 && <>
@@ -163,7 +165,7 @@ export function CatalogueOverlay({ layer, root, mission, points, index, mode }: 
       const est = sample.selected;
       const alt = selected && est?.norad_id === entry.norad_id ? " · "+Math.round(est.altitude_km)+" km" : "";
       const debris = entry.class === "debris" && rank >= 0;
-      tag(entry.name+alt,colorFor(rank,debris),rank < 0 ? 6 : debris ? 13 : selected ? 46 : 39,rank >= 0,debris);
+      tag(entry.name+alt,rank >= 0 && !live.inspect?.norad_ids.length ? classColor(live,entry.class) : colorFor(rank,debris),rank < 0 ? 6 : debris ? 13 : selected ? 46 : 39,rank >= 0,debris);
     };
     ids.forEach((id,i) => draw(index.get(id) ?? -1,i));
     const limit = Math.min(24, Math.ceil(w*h/56000)) + used.length;
